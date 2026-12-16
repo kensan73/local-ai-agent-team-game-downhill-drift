@@ -1,0 +1,129 @@
+{
+ "concurrency": 4,
+ "kind": "code",
+ "rounds": 2,
+ "max_tokens": 1536,
+ "prompt_tokens": 57650,
+ "cached_tokens_median": 0,
+ "aggregate_tps_median": 150.2829079634585,
+ "per_request_decode_tps_median": 90.45,
+ "ttft_s_median": 23.377108749999998,
+ "latency_s_median": 39.3901254,
+ "output_tokens_median": 1536,
+ "batches": [
+  {
+   "wall_s": 54.2103577,
+   "reqs": [
+    {
+     "ttft_s": 31.326541300000002,
+     "latency_s": 49.26458280000001,
+     "chars": 6372
+    },
+    {
+     "ttft_s": 24.829141800000002,
+     "latency_s": 45.967131699999996,
+     "chars": 5981
+    },
+    {
+     "ttft_s": 42.9143674,
+     "latency_s": 54.1831071,
+     "chars": 5830
+    },
+    {
+     "ttft_s": 37.3177886,
+     "latency_s": 52.1741927,
+     "chars": 5876
+    }
+   ],
+   "srv": [
+    {
+     "pp": 57650,
+     "cached": 0,
+     "tg": 1536,
+     "tg_tps": 73.4,
+     "ttft": 3.4
+    },
+    {
+     "pp": 57650,
+     "cached": 0,
+     "tg": 1536,
+     "tg_tps": 82.4,
+     "ttft": 9.8
+    },
+    {
+     "pp": 57649,
+     "cached": 0,
+     "tg": 1536,
+     "tg_tps": 98.6,
+     "ttft": 15.9
+    },
+    {
+     "pp": 57650,
+     "cached": 0,
+     "tg": 1536,
+     "tg_tps": 135.7,
+     "ttft": 21.4
+    }
+   ],
+   "tokens": 6144,
+   "aggregate_tps": 113.33627484992596
+  },
+  {
+   "wall_s": 32.815334400000005,
+   "reqs": [
+    {
+     "ttft_s": 16.231304099999996,
+     "latency_s": 31.52587849999999,
+     "chars": 5780
+    },
+    {
+     "ttft_s": 3.306420600000005,
+     "latency_s": 25.2238435,
+     "chars": 5617
+    },
+    {
+     "ttft_s": 10.0106368,
+     "latency_s": 27.570365699999996,
+     "chars": 5737
+    },
+    {
+     "ttft_s": 21.925075699999994,
+     "latency_s": 32.8131191,
+     "chars": 5865
+    }
+   ],
+   "srv": [
+    {
+     "pp": 57650,
+     "cached": 0,
+     "tg": 1536,
+     "tg_tps": 74.3,
+     "ttft": 3.3
+    },
+    {
+     "pp": 57651,
+     "cached": 0,
+     "tg": 1536,
+     "tg_tps": 84.5,
+     "ttft": 10
+    },
+    {
+     "pp": 57648,
+     "cached": 0,
+     "tg": 1536,
+     "tg_tps": 96.4,
+     "ttft": 16.2
+    },
+    {
+     "pp": 57651,
+     "cached": 0,
+     "tg": 1536,
+     "tg_tps": 140.2,
+     "ttft": 21.9
+    }
+   ],
+   "tokens": 6144,
+   "aggregate_tps": 187.2295410769911
+  }
+ ]
+}

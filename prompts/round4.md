@@ -1,0 +1,18 @@
+Round 4 of 5. Round 3 transformed the look: an independent re-check confirms QA PASS, no errors, ~58 fps, the compass is fixed, and the side view with sun rays through the ridge trees and the kayak reflected in the water now looks genuinely good. Two goals this round: (A) close the remaining visual flaws, and (B) turn the tech demo into a short, complete, polished GAME. Same team loop as before (`AGENTS.md`): evidence first, delegate in parallel, then code-reviewer + QA until PASS.
+
+A. Visual flaws the reviewer found in the round-3 screenshots:
+1. Reflection edges are jagged and stair-stepped. Along the reflected bank and tree line there are hard pixel steps (worst in the chase view at the top-left of the river). Render the reflection at full resolution with multisampling (or at least a softened, depth-aware blur), and make sure the reflection does not cut off abruptly where the water meets the sand.
+2. Rocks in the river look like flat paper triangles floating on the surface. Make river rocks rounded, irregular boulders (displaced icosahedra), partly submerged, with a dark wet band at the waterline and a small foam collar and flow wake around them.
+3. The kayak can ride up onto land. After turning into the bank, the hull ends up on the sand or clips into the grass slope. Collision must use the real terrain height: the hull must never overlap ground above the water level. Push it back to water with a soft bump, a scrape sound and a speed loss.
+4. The shaded slopes are still very dark, and the grass reads as separate clumps over a dark ground. Make the ground under the grass a grass-coloured, noise-varied albedo, so the field reads as a closed carpet with the clumps on top. Lift the shadowed side with sky light so it is clearly green, not near-black.
+5. The paddle blades look like round frying pans. Shape them like real kayak blades: elongated asymmetric teardrop, slight spoon curvature, feathered about 30-45 degrees, with the shaft ferrule in the middle.
+
+B. Make it a game (keep it small; the world is a short river section):
+6. A course: 6-8 slalom gates (pairs of red/green striped poles hanging over the water on a wire, like real slalom), placed down the river, plus a finish line with buoys or a banner. Gates register when the kayak passes between the poles, with a gate counter, a race timer, a missed-gate penalty (+5 s), and a finish screen with time, penalties, best time (localStorage) and "press R to restart".
+7. A title screen: game name, a "press any key / click to start" prompt, and a slow cinematic camera drifting over the river behind it. Add pause on Esc.
+8. Procedural audio with Web Audio (no audio files): river ambience (filtered noise with gentle modulation), a paddle splash on each blade entry (stereo-panned to the stroke side), drips on blade exit, occasional bird calls, a gate chime, a bank-scrape sound. `M` toggles mute. Audio must start only after the first user input.
+9. Camera feel: slight speed-dependent FOV widening and camera lag, and a subtle roll with the kayak.
+
+Testability: keep `window.__kayak` and add `gatesPassed`, `gatesMissed`, `raceTime`, `state` ('title' | 'playing' | 'paused' | 'finished'). The QA harness and the independent checker press W/A/D/S right after load, so add `?play` URL handling or ensure the first key press both starts the game and is honoured as input; update `qa/qa-check.mjs` to dismiss the title screen if needed, without weakening any existing assertion, and add assertions that a gate can be passed and the timer runs.
+
+Keep 55+ fps on high and the G low-quality toggle. Do not regress anything that works. End with the report from AGENTS.md.

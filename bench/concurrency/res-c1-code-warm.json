@@ -1,0 +1,57 @@
+{
+ "concurrency": 1,
+ "kind": "code-warm",
+ "rounds": 2,
+ "max_tokens": 1536,
+ "prompt_tokens": 57651.5,
+ "cached_tokens_median": 0,
+ "aggregate_tps_median": 164.55894359364265,
+ "per_request_decode_tps_median": 252.5,
+ "ttft_s_median": 3.286358050000002,
+ "latency_s_median": 9.336039750000001,
+ "output_tokens_median": 1536,
+ "batches": [
+  {
+   "wall_s": 9.1981445,
+   "reqs": [
+    {
+     "ttft_s": 3.285934800000001,
+     "latency_s": 9.1980869,
+     "chars": 5836
+    }
+   ],
+   "srv": [
+    {
+     "pp": 57651,
+     "cached": 0,
+     "tg": 1536,
+     "tg_tps": 258.3,
+     "ttft": 3.3
+    }
+   ],
+   "tokens": 1536,
+   "aggregate_tps": 166.99020112154142
+  },
+  {
+   "wall_s": 9.474014200000001,
+   "reqs": [
+    {
+     "ttft_s": 3.2867813000000026,
+     "latency_s": 9.4739926,
+     "chars": 6103
+    }
+   ],
+   "srv": [
+    {
+     "pp": 57652,
+     "cached": 0,
+     "tg": 1536,
+     "tg_tps": 246.7,
+     "ttft": 3.3
+    }
+   ],
+   "tokens": 1536,
+   "aggregate_tps": 162.1276860657439
+  }
+ ]
+}

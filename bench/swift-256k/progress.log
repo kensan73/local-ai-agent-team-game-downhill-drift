@@ -1,0 +1,8 @@
+basalt-bench: engine: warning: this CPU has no AVX-512: the expert kernels run on AVX-2 (multi-token for the i-quant gate/up rows)
+basalt-bench: loading 30.3 GiB
+basalt-bench: loading weights 30.3 / 30.3 GiB done (10 s)
+basalt-bench: engine ready in 18 s
+  run 1 conv    304.1 tok/s, 1021 tokens
+  run 1 struct  706.4 tok/s, 7230 tokens
+  run 1 prose   240.6 tok/s, 1200 tokens
+  run 1 pp262144 266381 tokens, 16609 t/s engine, 16186 t/s wall

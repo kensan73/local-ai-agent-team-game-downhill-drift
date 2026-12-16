@@ -1,0 +1,10 @@
+round 1 start 2026-12-16T08:38:22+11:00 session=new
+round 1 end 2026-12-16T08:58:14+11:00 rc=0 (end time taken from the last event)
+round 2 start 2026-12-16T09:00:40+11:00 session=ses_d845b9095ffevnyzVfQR7cdgLq
+round 2 end 2026-12-16T09:40:04+11:00 rc=0
+round 3 start 2026-12-16T09:42:44+11:00 session=ses_d845b9095ffevnyzVfQR7cdgLq
+round 3 end 2026-12-16T10:19:31+11:00 rc=0
+round 4 start 2026-12-16T10:21:48+11:00 session=ses_d845b9095ffevnyzVfQR7cdgLq
+round 4 end 2026-12-16T11:03:20+11:00 rc=0
+round 5 start 2026-12-16T11:05:16+11:00 session=ses_d845b9095ffevnyzVfQR7cdgLq
+round 5 end 2026-12-16T12:40:53+11:00 rc=0

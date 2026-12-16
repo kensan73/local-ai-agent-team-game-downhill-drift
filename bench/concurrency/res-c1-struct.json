@@ -1,0 +1,57 @@
+{
+ "concurrency": 1,
+ "kind": "struct",
+ "rounds": 2,
+ "max_tokens": 3000,
+ "prompt_tokens": 151.5,
+ "cached_tokens_median": 0,
+ "aggregate_tps_median": 375.803315372198,
+ "per_request_decode_tps_median": 386.35,
+ "ttft_s_median": 0.27275175,
+ "latency_s_median": 7.984224899999999,
+ "output_tokens_median": 3000,
+ "batches": [
+  {
+   "wall_s": 8.0905113,
+   "reqs": [
+    {
+     "ttft_s": 0.2948569,
+     "latency_s": 8.090367899999999,
+     "chars": 7071
+    }
+   ],
+   "srv": [
+    {
+     "pp": 152,
+     "cached": 0,
+     "tg": 3000,
+     "tg_tps": 382.1,
+     "ttft": 0.3
+    }
+   ],
+   "tokens": 3000,
+   "aggregate_tps": 370.8047475318402
+  },
+  {
+   "wall_s": 7.878112300000001,
+   "reqs": [
+    {
+     "ttft_s": 0.25064660000000005,
+     "latency_s": 7.878081899999999,
+     "chars": 7164
+    }
+   ],
+   "srv": [
+    {
+     "pp": 151,
+     "cached": 0,
+     "tg": 3000,
+     "tg_tps": 390.6,
+     "ttft": 0.2
+    }
+   ],
+   "tokens": 3000,
+   "aggregate_tps": 380.8018832125559
+  }
+ ]
+}
