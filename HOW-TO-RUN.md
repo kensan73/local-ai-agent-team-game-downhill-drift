@@ -4,16 +4,12 @@ These are the steps used for the original run on Windows 11, in Git Bash and cmd
 
 ## Play the final game
 
-    git clone game-history.bundle downstream
-    cd downstream
-    git checkout final
+    cd game
     npm install                              # three 0.187.0
     node ../scripts/serve.mjs . 8000         # any static server works
     # open http://127.0.0.1:8000/   (?play skips the title screen, ?shot=paddler-close etc. for close-ups)
 
 Controls: A/D strokes, W auto-paddle, S back-paddle, Q/E sweep turns, Shift power stroke, mouse drag to orbit, wheel to zoom, G quality, H help, M mute, Esc pause, R restart.
-
-The `game/` folder holds the same final source if you'd rather not use git.
 
 ## Reproduce the run
 
@@ -34,13 +30,14 @@ The `game/` folder holds the same final source if you'd rather not use git.
   The server needs no API key; the config just carries a placeholder.
 
 ### 3. Game folder
-`scripts/round.sh` runs OpenCode in the `game/` folder at the repo root. For a rerun, move the finished game aside and start from the empty scaffold:
+`scripts/round.sh` runs OpenCode in the `game/` folder at the repo root. For a rerun, move the finished game aside and start from an empty scaffold:
 
     mv game game-final
-    git clone game-history.bundle game
-    cd game
-    git checkout -b rerun round0             # empty scaffold: package.json (three 0.187.0) and opencode.json
-    npm install
+    mkdir game && cd game
+    git init                                 # round.sh commits the folder after each round
+    npm init -y && npm install three@0.187.0
+    echo node_modules/ > .gitignore
+    cp ../opencode/opencode-round1.json opencode.json   # round 1 config: no vision, no web, no subagent tool
     npm install playwright-core@1.66.0       # for the agents' QA screenshots (headless Microsoft Edge)
     mkdir -p .opencode/agent && cp ../opencode/agents/*.md .opencode/agent/   # the five subagents, present from round 1
     cd ..
@@ -53,7 +50,7 @@ The prompts and agents expect `http://127.0.0.1:8000/`.
     scripts/round.sh 1                       # round 1: single agent, no vision, no web
     opencode session list                    # note the session id
 
-Before round 2, the setup was changed. These changes are in the `round2` commit:
+Before round 2, the setup was changed:
 - Restart Basalt with `scripts/start-swift-512k-rounds2-5.cmd`: 2 concurrent requests, and vision so the agents can read screenshots.
 - Replace the project `opencode.json` with `opencode/opencode.json`: vision input, web search and fetch, and the `task` tool for subagents.
 - Add `opencode/AGENTS.md` (the team workflow) to the game folder.

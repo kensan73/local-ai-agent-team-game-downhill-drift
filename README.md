@@ -19,9 +19,8 @@ Between rounds the build was reviewed and the next prompt written (all five are 
 | Folder | Contents |
 |---|---|
 | `prompts/` | The five round prompts, exactly as sent |
-| `opencode/` | Project `opencode.json`, the global provider config (no key needed), `AGENTS.md` (team rules, from round 2) and the five subagent definitions |
+| `opencode/` | Project `opencode-round1.json` (round 1) and `opencode.json` (rounds 2–5), the global provider config (no key needed), `AGENTS.md` (team rules, from round 2) and the five subagent definitions |
 | `game/` | The final game source, including the agents' QA harness (`qa/qa-check.mjs`) and probe scripts |
-| `game-history.bundle` | Git history with one commit per round. Tags: `round0` (empty scaffold) to `round5`, plus `final` (a paddler fix OpenCode made after round 5) |
 | `scripts/` | The round runner, the Basalt launch files for round 1 and rounds 2–5, the static server, and the round timings |
 | `bench/` | Benchmark commands and results: Swift at 256K and 512K, Swift vs base Qwen4 at 256K, and 1/2/4 concurrent requests (`bench/RESULTS.md`) |
 | `screenshots/` | QA screenshots after each round, round 1 vs final comparison stills, and close-ups (start of round 5, round 5 commit, final) |
