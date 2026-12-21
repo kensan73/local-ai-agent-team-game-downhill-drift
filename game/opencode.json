@@ -1,0 +1,40 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "basalt/swift-qwen4-35b-a3b",
+  "small_model": "basalt/swift-qwen4-35b-a3b",
+  "provider": {
+    "basalt": {
+      "models": {
+        "swift-qwen4-35b-a3b": {
+          "name": "Swift Qwen4-35B-A3B (local, 96K)",
+          "tool_call": true,
+          "reasoning": true,
+          "limit": { "context": 98304, "output": 32768 }
+        }
+      }
+    }
+  },
+  "permission": {
+    "edit": "allow",
+    "webfetch": "deny",
+    "external_directory": "deny",
+    "bash": {
+      "*": "allow",
+      "rm *": "deny",
+      "rmdir *": "deny",
+      "del *": "deny",
+      "rd *": "deny",
+      "erase *": "deny",
+      "Remove-Item*": "deny",
+      "git push*": "deny",
+      "git reset*": "deny",
+      "git clean*": "deny",
+      "npm install*": "deny",
+      "npm i *": "deny",
+      "npx *": "deny",
+      "curl *": "deny",
+      "wget *": "deny",
+      "Invoke-WebRequest*": "deny"
+    }
+  }
+}

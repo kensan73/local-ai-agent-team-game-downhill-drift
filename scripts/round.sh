@@ -14,13 +14,13 @@ if [ "$R" -ge 2 ]; then
 fi
 START=$(date -Iseconds)
 echo "round $R start $START session=${SESSION:-new}" >> "$BASE/log/rounds.log"
-ARGS=(run --format json --auto --dir "$BASE/game" --title "kayak-round-$R")
+ARGS=(run --format json --auto --dir "$BASE/game" --title "drift-round-$R")
 [ -n "$SESSION" ] && ARGS+=(--session "$SESSION")
 opencode "${ARGS[@]}" < "$BASE/prompts/round$R.md" > "$BASE/log/round$R.jsonl" 2> "$BASE/log/round$R.stderr.log"
 RC=$?
 END=$(date -Iseconds)
 echo "round $R end $END rc=$RC" >> "$BASE/log/rounds.log"
 git add -A -- . >/dev/null 2>&1
-git -c user.name="kayak-experiment" -c user.email="noreply@local" commit -q -m "round $R: OpenCode + Swift Qwen4 multi-agent (rc=$RC)" >/dev/null 2>&1
+git -c user.name="drift-experiment" -c user.email="noreply@local" commit -q -m "round $R: OpenCode + Swift Qwen4 multi-agent (rc=$RC)" >/dev/null 2>&1
 echo "round $R done rc=$RC start=$START end=$END"
 exit $RC
