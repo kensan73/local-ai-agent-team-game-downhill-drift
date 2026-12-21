@@ -133,3 +133,7 @@ Media: `log/media/round5-final/` (45 s clip), `log/media/closeups-before-after/`
 Server totals (all sessions, `log/server-totals.json`): 1,641 requests; 154.0 M prompt tokens processed, of which 127.3 M (83%) were served from the prompt cache; ~3.0 h of decode time; the largest single prompt was 452K tokens. Typical decode 220-280 tok/s per slot, up to ~420 tok/s with both slots busy. Cost: $0 (local).
 
 Final game: "DOWNSTREAM" (the model's name). Open `http://127.0.0.1:8000/` while `tools/serve.mjs` is serving `game/`, or serve the `game/` folder with any static server. Controls: A/D strokes, W auto-paddle, S back-paddle, Q/E sweeps, Shift power, mouse orbit and zoom, G quality, H help, M mute, Esc pause, R restart.
+
+## User feedback (drift run)
+- Round 1 view: wheels read as sunk ~half into the road. Geometry check: tyre bottoms sit exactly on the road plane (wheel centre y = radius; physics y = terrainHeight+0.02; road mesh p.y+0.02) - so not true clipping; dark tyre on dark asphalt with no contact shadow makes the contact patch invisible. Round 2 is mid-fix on this area (sill raised so tyres clear the silhouette, brighter rims, shadow pass). Verify wheel-contact readability in round 3.
+- Round 1/2 view: frame rate "not super interactive" compared to the skiing game, although QA reports 55-60 fps. Treat as two-part item: (a) measure fps on the round-2 tree (shadows/smoke enabled mid-round can dip it), (b) input-feel tuning (steer/throttle response, camera lag) as a round-3 defect if it persists. Every round prompt keeps the fps >= 55 gate.
