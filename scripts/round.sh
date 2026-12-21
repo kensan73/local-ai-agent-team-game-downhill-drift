@@ -14,7 +14,7 @@ if [ "$R" -ge 2 ]; then
 fi
 START=$(date -Iseconds)
 echo "round $R start $START session=${SESSION:-new}" >> "$BASE/log/rounds.log"
-ARGS=(run --format json --auto --dir "$BASE/game" --title "drift-round-$R")
+ARGS=(run --format json --auto --title "drift-round-$R")
 [ -n "$SESSION" ] && ARGS+=(--session "$SESSION")
 opencode "${ARGS[@]}" < "$BASE/prompts/round$R.md" > "$BASE/log/round$R.jsonl" 2> "$BASE/log/round$R.stderr.log"
 RC=$?
