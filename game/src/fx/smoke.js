@@ -35,7 +35,7 @@ export class Smoke {
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           // Per-point seed keeps overlapping sprites from chaining into a band.
           float grow = aSize * (0.7 + 0.6 * aSeed) * (0.6 + vLife * 2.6);
-          gl_PointSize = min(grow * 300.0 / max(1.0, -mv.z), 110.0);
+          gl_PointSize = min(grow * 300.0 / max(1.0, -mv.z), 170.0);
           gl_Position = projectionMatrix * mv;
         }
       `,
@@ -45,9 +45,9 @@ export class Smoke {
         void main() {
           vec2 d = gl_PointCoord - 0.5;
           float r = length(d) * 2.0;
-          float a = (1.0 - smoothstep(0.25, 1.0, r)) * (1.0 - vLife) * 0.13 * (0.7 + 0.6 * vSeed);
+          float a = (1.0 - smoothstep(0.25, 1.0, r)) * (1.0 - vLife) * 0.42 * (0.7 + 0.6 * vSeed);
           if (a < 0.01) discard;
-          gl_FragColor = vec4(vec3(0.78, 0.76, 0.74), a);
+          gl_FragColor = vec4(vec3(0.80, 0.78, 0.76), a);
         }
       `,
       transparent: true,
@@ -74,29 +74,31 @@ export class Smoke {
     // Wide lateral spread (across and along the wheel track) so consecutive
     // puffs separate instead of chaining into a continuous band.
     this.positions[i * 3] = x + (sd - 0.5) * 1.8;
-    this.positions[i * 3 + 1] = y + 0.1 + sd2 * 0.5;
+    this.positions[i * 3 + 1] = y + 0.25 + sd2 * 0.5;
     this.positions[i * 3 + 2] = z + (sd2 - 0.5) * 1.8;
     this.vels[i * 3] = vx * 0.15 + (Math.random() - 0.5) * 1.4;
-    this.vels[i * 3 + 1] = vy * 0.1 + 0.8 + Math.random() * 0.7;
+    // Stronger buoyancy so puffs lift off the road surface instead of piling
+    // into a ground-fog band that hides the skid marks underneath.
+    this.vels[i * 3 + 1] = vy * 0.1 + 1.5 + Math.random() * 0.9;
     this.vels[i * 3 + 2] = vz * 0.15 + (Math.random() - 0.5) * 1.4;
     this.ages[i] = 0;
-    this.sizes[i] = (0.5 + Math.random() * 0.5) * (0.6 + strength * 0.8);
+    this.sizes[i] = (0.9 + Math.random() * 0.7) * (0.7 + strength * 0.9);
   }
 
   update(dt, active, emitPos, emitVel, strength) {
     if (active && emitPos) {
-      this._emitAcc += dt * (10 + strength * 18);
+      this._emitAcc += dt * (26 + strength * 30);
       // Bursted emission: puffs arrive in clusters separated by gaps so the
       // trail reads as discrete puffs, not a continuous ribbon along the path.
       this._burst += dt;
-      const on = (this._burst % 0.24) < 0.13;
+      const on = (this._burst % 0.20) < 0.15;
       if (on) {
         while (this._emitAcc >= 1) {
           this._emitAcc -= 1;
           this.emit(emitPos.x, emitPos.y, emitPos.z, emitVel.x, emitVel.y, emitVel.z, strength);
         }
-      } else if (this._emitAcc > 2) {
-        this._emitAcc = 2; // do not bank credits for a big burst later
+      } else if (this._emitAcc > 3) {
+        this._emitAcc = 3; // do not bank credits for a big burst later
       }
     } else {
       this._emitAcc = 0;

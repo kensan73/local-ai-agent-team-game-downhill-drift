@@ -140,8 +140,10 @@ function boot() {
     // side: -1 left, +1 right (car-local x); rear axle at local z = -1.25.
     _fwd.set(Math.sin(physics.heading), 0, Math.cos(physics.heading));
     _rgt.set(-_fwd.z, 0, _fwd.x);
-    const x = physics.pos.x + _rgt.x * side * 0.92 - _fwd.x * 1.25;
-    const z = physics.pos.z + _rgt.z * side * 0.92 - _fwd.z * 1.25;
+    // Match the wheel offset used by buildCar (tyres stand proud of the clad).
+    const wx = CONFIG.car.trackWidth / 2 + 0.22;
+    const x = physics.pos.x + _rgt.x * side * wx - _fwd.x * 1.25;
+    const z = physics.pos.z + _rgt.z * side * wx - _fwd.z * 1.25;
     out.x = x; out.z = z;
     out.y = track.terrainHeight(x, z) + 0.02;
     return out;
@@ -151,14 +153,15 @@ function boot() {
     carModel.root.position.copy(physics.pos);
     carModel.root.rotation.y = physics.heading;
 
-    const rollTarget = -physics.steer * Math.min(1, physics.speed / 16) * 0.10;
-    const pitchTarget = input.throttle ? -0.022 : input.brake && physics.speed > 2 ? 0.035 : 0;
+    // Body roll/pitch/steer amplitudes tuned to read clearly from the chase cam.
+    const rollTarget = -physics.steer * Math.min(1, physics.speed / 16) * 0.16;
+    const pitchTarget = input.throttle ? -0.032 : input.brake && physics.speed > 2 ? 0.05 : 0;
     chassisRoll = damp(chassisRoll, rollTarget, 7, dt);
     chassisPitch = damp(chassisPitch, pitchTarget, 5, dt);
     carModel.chassis.rotation.z = chassisRoll;
     carModel.chassis.rotation.x = chassisPitch;
 
-    const steerAngle = physics.steer * 0.42;
+    const steerAngle = physics.steer * 0.50;
     for (const g of carModel.steerGroups) g.rotation.y = steerAngle;
     for (const w of carModel.wheels) w.rotation.x = physics.wheelSpin;
   }
@@ -172,11 +175,11 @@ function boot() {
       const r = skids.lastPos(1);
       skids.addSegment(0, l, _prevL);
       skids.addSegment(1, r, _prevR);
-      // Smoke from between the rear wheels.
+      // Smoke from between the rear wheels: midpoint of the two wheel patches.
       _wp.set(
-        (physics.pos.x - _prevL.x + physics.pos.x - _prevR.x) / 2,
+        (_prevL.x + _prevR.x) / 2,
         physics.pos.y,
-        (physics.pos.z - _prevL.z + physics.pos.z - _prevR.z) / 2
+        (_prevL.z + _prevR.z) / 2
       );
       _emitVel.set(physics.vel.x, 0, physics.vel.y);
       smoke.update(dt, true, _wp, _emitVel,
@@ -225,6 +228,7 @@ function boot() {
   };
   window.__drift = driftState;
   window.__scene = scene; // QA/debug: scene graph inspection.
+  window.__renderer = renderer; // QA/debug: renderer/shadow state inspection.
 
   // QA autopilot hook: track length + centerline sampling for test steering.
   const _qaOut = { pos: new THREE.Vector3(), tangent: new THREE.Vector3(), right: new THREE.Vector3() };

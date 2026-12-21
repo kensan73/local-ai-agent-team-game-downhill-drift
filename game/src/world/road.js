@@ -130,54 +130,72 @@ export function buildRoad(track, line) {
   group.add(road);
 
   // ---- Guardrail on the cliff side -------------------------------------
+  // W-beam-like profile: three vertex rows per station; the middle row bulges
+  // toward the road so the flat-shaded metal catches a highlight ridge.
   const railOff = half + 1.15;
-  const railPos = new Float32Array(n * 2 * 3);
-  const railIdx = new Uint32Array((n - 1) * 6);
+  const railPos = new Float32Array(n * 3 * 3);
+  const railIdx = new Uint32Array((n - 1) * 2 * 6);
+  const RAIL_Y = [0.48, 0.66, 0.88];
   for (let i = 0; i < n; i++) {
     const p = track.points[i];
     const r = track.rights[i];
-    const d = -track.hillSide[i] * railOff;
-    for (let k = 0; k < 2; k++) {
-      const v = i * 2 + k;
-      railPos[v * 3] = p.x + r.x * d;
-      railPos[v * 3 + 1] = p.y + 0.42 + k * 0.26;
-      railPos[v * 3 + 2] = p.z + r.z * d;
+    const hs = track.hillSide[i];
+    const d = -hs * railOff;
+    const xs = [d, d + hs * 0.07, d]; // middle row bulges toward the road
+    for (let k = 0; k < 3; k++) {
+      const v = i * 3 + k;
+      railPos[v * 3] = p.x + r.x * xs[k];
+      railPos[v * 3 + 1] = p.y + RAIL_Y[k];
+      railPos[v * 3 + 2] = p.z + r.z * xs[k];
     }
     if (i < n - 1) {
-      const a = i * 2, b = a + 1, c = a + 2, dd = a + 3;
-      const o = i * 6;
-      railIdx[o] = a; railIdx[o + 1] = b; railIdx[o + 2] = c;
-      railIdx[o + 3] = b; railIdx[o + 4] = dd; railIdx[o + 5] = c;
+      for (let k = 0; k < 2; k++) {
+        const a = i * 3 + k, b = a + 1, c = (i + 1) * 3 + k, dd = c + 1;
+        const o = (i * 2 + k) * 6;
+        railIdx[o] = a; railIdx[o + 1] = b; railIdx[o + 2] = c;
+        railIdx[o + 3] = b; railIdx[o + 4] = dd; railIdx[o + 5] = c;
+      }
     }
   }
   const railGeo = new THREE.BufferGeometry();
   railGeo.setAttribute('position', new THREE.BufferAttribute(railPos, 3));
   railGeo.setIndex(new THREE.BufferAttribute(railIdx, 1));
-  railGeo.computeVertexNormals();
+  // flatShading derives normals per-fragment; no vertex normals needed.
   const railMat = new THREE.MeshStandardMaterial({
-    color: 0x9ea4ab, metalness: 0.7, roughness: 0.42, side: THREE.DoubleSide,
+    color: 0x7e848b, metalness: 0.75, roughness: 0.38, side: THREE.DoubleSide, flatShading: true,
   });
   const rail = new THREE.Mesh(railGeo, railMat);
   rail.castShadow = true;
   rail.receiveShadow = true;
   group.add(rail);
 
-  // Guardrail posts every ~6 m.
+  // Guardrail posts every ~6 m, behind the beam, yawed to the track tangent.
   const postCount = Math.floor(n / 3);
-  const postGeo = new THREE.BoxGeometry(0.1, 0.85, 0.14);
-  const postMat = new THREE.MeshStandardMaterial({ color: 0x6d7278, metalness: 0.5, roughness: 0.6 });
+  const postGeo = new THREE.BoxGeometry(0.12, 0.92, 0.16);
+  const postMat = new THREE.MeshStandardMaterial({ color: 0x5a5f66, metalness: 0.55, roughness: 0.62 });
   const posts = new THREE.InstancedMesh(postGeo, postMat, postCount);
   const m4 = new THREE.Matrix4();
+  const pq = new THREE.Quaternion();
+  const pe = new THREE.Euler();
+  const pp = new THREE.Vector3();
+  const pScl = new THREE.Vector3(1, 1, 1);
   let pi = 0;
   for (let i = 0; i < n && pi < postCount; i += 3) {
     const p = track.points[i];
     const r = track.rights[i];
-    const d = -track.hillSide[i] * (railOff - 0.12);
-    m4.makeTranslation(p.x + r.x * d, p.y + 0.42, p.z + r.z * d);
+    const d = -track.hillSide[i] * (railOff + 0.05);
+    const p0 = track.points[Math.max(0, i - 1)];
+    const p1 = track.points[Math.min(n - 1, i + 1)];
+    pe.set(0, Math.atan2(p1.x - p0.x, p1.z - p0.z), 0);
+    pq.setFromEuler(pe);
+    pp.set(p.x + r.x * d, p.y + 0.44, p.z + r.z * d);
+    m4.compose(pp, pq, pScl);
     posts.setMatrixAt(pi++, m4);
   }
   posts.count = pi;
   posts.instanceMatrix.needsUpdate = true;
+  posts.castShadow = true;
+  posts.receiveShadow = true;
   group.add(posts);
 
   // ---- White roadside markers on the hill side every ~30 m -------------

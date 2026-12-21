@@ -8,6 +8,22 @@ import { GLSL_NOISE } from '../shaders/common.js';
 const RES = 3.2;      // metres per vertex
 const MARGIN = 430;   // metres beyond the course bounding box
 
+// 3-octave fbm for the macro colour layers: one octave (4 hash21 evals)
+// cheaper than the shared 4-octave fbm and visually indistinguishable at
+// this very low frequency. Appended after GLSL_NOISE so vnoise is defined.
+const GLSL_FBM3 = /* glsl */ `
+float fbm3(vec2 p) {
+  float s = 0.0, a = 0.5, n = 0.0;
+  for (int i = 0; i < 3; i++) {
+    s += a * vnoise(p);
+    n += a;
+    p = p * 2.03 + vec2(17.3, -9.1);
+    a *= 0.5;
+  }
+  return s / n;
+}
+`;
+
 export function buildTerrain(track) {
   let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9;
   for (const p of track.points) {
@@ -63,12 +79,17 @@ export function buildTerrain(track) {
         if (ad > 120) tmp.lerp(cRockDark, smoothstep(120, 320, ad) * 0.4);
       } else {
         tmp.copy(cRock).lerp(cRockDark, 0.35 + 0.3 * n1);
-        // Horizontal rock strata on the cliff face.
+        // Horizontal rock strata on the cliff face (soft; the fragment shader
+        // adds the distance-faded, warped detail on top).
         const strata = 0.5 + 0.5 * Math.sin(h * 0.35 + n1 * 3.0);
-        tmp.lerp(cRockDark, strata * 0.6);
+        tmp.lerp(cRockDark, strata * 0.32);
         tmp.lerp(cRockDark, smoothstep(0.9, 1.6, slope) * 0.5);
         if (ad > 320) tmp.lerp(cValley, smoothstep(320, 430, ad) * 0.8);
       }
+      // Macro-scale dirt/rock patches so hillsides are not flat sheets.
+      const n3 = fbm2(x * 0.006, z * 0.006, 3);
+      tmp.lerp(cDry, smoothstep(0.55, 0.85, n3) * 0.45);
+      tmp.lerp(cGravel, smoothstep(0.62, 0.3, n3) * 0.18);
       // Patchy variation everywhere.
       const v = 0.9 + 0.2 * n2;
       colors[vi * 3] = tmp.r * v;
@@ -108,23 +129,44 @@ export function buildTerrain(track) {
       vWNormal = normalize(mat3(modelMatrix) * normal);`
     );
     shader.fragmentShader =
-      'varying vec3 vWPos;\nvarying vec3 vWNormal;\n' + GLSL_NOISE + '\n' + shader.fragmentShader.replace(
+      'varying vec3 vWPos;\nvarying vec3 vWNormal;\n' + GLSL_NOISE + GLSL_FBM3 + '\n' + shader.fragmentShader.replace(
         '#include <color_fragment>',
         `#include <color_fragment>
+        float distToCamera = length(vWPos - cameraPosition);
         float tn = fbm(vWPos.xz * 0.35);
         float tn2 = vnoise(vWPos.xz * 2.2);
         float slopeUp = clamp(vWNormal.y, 0.0, 1.0);
         // The XZ noise reads as vertical stripes on cliffs, so fade it out on
         // steep faces where the height strata below take over.
         diffuseColor.rgb *= mix(1.0, 0.82 + 0.36 * tn + 0.10 * tn2, mix(0.30, 1.0, slopeUp));
+        // Macro-scale dirt/rock patches (~0.007 scale) so hillside and valley
+        // walls are not flat colour sheets. 3-octave fbm and gated behind a
+        // distance fade: the patches are invisible at range, so distant
+        // fragments skip the fbm cost entirely (the branch is coherent -
+        // distance varies smoothly across the screen).
+        float macroFade = 1.0 - smoothstep(190.0, 255.0, distToCamera);
+        float macro = 0.0, macro2 = 0.0;
+        if (macroFade > 0.0) {
+          macro = fbm3(vWPos.xz * 0.007);
+          macro2 = fbm3(vWPos.xz * 0.0035 + 13.7);
+          diffuseColor.rgb *= mix(1.0, 0.82 + 0.38 * macro, macroFade);
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.22, 1.04, 0.74), smoothstep(0.58, 0.82, macro2) * macroFade);
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.76, 0.79, 0.86), (1.0 - smoothstep(0.24, 0.48, macro)) * macroFade);
+        }
         // Fine detail octave, faded out with distance to avoid shimmer.
-        float distToCamera = length(vWPos - cameraPosition);
         float detailFade = 1.0 - smoothstep(60.0, 200.0, distToCamera);
         float tn3 = vnoise(vWPos.xz * 8.0);
         diffuseColor.rgb *= 1.0 + (tn3 - 0.5) * 0.24 * detailFade;
-        // Height-based strata masked to steep faces (cliffs).
-        float str = 0.5 + 0.5 * sin(vWPos.y * 0.9 + fbm(vWPos.xz * 0.15) * 4.0);
-        diffuseColor.rgb *= mix(1.0, 0.82 + 0.36 * str, 1.0 - slopeUp);
+        // Height-based strata masked to steep faces (cliffs). Warped by the
+        // already-computed macro noises (reused instead of a third fbm; the
+        // strata fade below reaches 0 before the macro gate does), frequency
+        // varies with slope, and everything fades out with distance so far
+        // walls do not read as striped tarp.
+        float steepness = 1.0 - slopeUp;
+        float strataFade = steepness * (1.0 - smoothstep(70.0, 230.0, distToCamera));
+        float warp = macro * 7.0 + macro2 * 5.0;
+        float str = 0.5 + 0.5 * sin(vWPos.y * mix(0.55, 1.45, steepness * steepness) + warp);
+        diffuseColor.rgb *= mix(1.0, 0.80 + 0.40 * str, strataFade * 0.8);
         // Darken steep slopes (less ambient bounce, exposed rock).
         diffuseColor.rgb *= mix(0.85, 1.0, slopeUp);`
       );

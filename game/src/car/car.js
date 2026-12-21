@@ -58,8 +58,8 @@ function makeWheel(radius, width, side = 1) {
 }
 
 const wheelMats = {
-  tyre: new THREE.MeshStandardMaterial({ color: 0x232528, roughness: 0.95 }),
-  rim: new THREE.MeshStandardMaterial({ color: 0xc9ccd0, metalness: 0.9, roughness: 0.3 }),
+  tyre: new THREE.MeshStandardMaterial({ color: 0x1d1f22, roughness: 0.95 }),
+  rim: new THREE.MeshStandardMaterial({ color: 0xdadde1, metalness: 0.95, roughness: 0.22 }),
   rimDark: new THREE.MeshStandardMaterial({ color: 0x3a3d42, metalness: 0.8, roughness: 0.45 }),
 };
 
@@ -107,7 +107,8 @@ export function buildCar() {
     color: 0x0c1015, metalness: 0.2, roughness: 0.08, clearcoat: 1.0,
     envMapIntensity: 1.4,
   });
-  const trimMat = new THREE.MeshStandardMaterial({ color: 0x232427, roughness: 0.6, metalness: 0.2 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0x17181b, roughness: 0.55, metalness: 0.2 });
+  const claddingMat = new THREE.MeshStandardMaterial({ color: 0x26282c, roughness: 0.6, metalness: 0.15 });
   const headMat = new THREE.MeshStandardMaterial({
     color: 0x9a9a90, emissive: 0xfff1c8, emissiveIntensity: 2.6, roughness: 0.3,
   });
@@ -115,15 +116,26 @@ export function buildCar() {
     color: 0x5a1210, emissive: 0xff2d18, emissiveIntensity: 1.8, roughness: 0.4,
   });
 
-  // Lower body side profile (z = length, y = up), beltline at 0.95.
+  // Lower body side profile (z = length, y = up), beltline at 0.96. Sill raised
+  // to ~0.45 so the tyres (top 0.66) clear the body silhouette from behind.
   const lowerProfile = [
-    [-2.10, 0.40], [-2.18, 0.55], [-2.12, 0.88], [-1.95, 0.95],
-    [0.70, 0.95], [1.30, 0.90], [1.95, 0.80], [2.15, 0.62],
-    [2.18, 0.44], [2.05, 0.38],
+    [-2.10, 0.45], [-2.18, 0.58], [-2.12, 0.90], [-1.95, 0.96],
+    [0.70, 0.96], [1.30, 0.91], [1.95, 0.81], [2.15, 0.64],
+    [2.18, 0.48], [2.05, 0.44],
   ];
   const lower = new THREE.Mesh(extrudeSideProfile(lowerProfile, C.width), lowerMat);
   lower.castShadow = true;
   chassis.add(lower);
+
+  // Dark lower cladding band (panda two-tone): follows the sill, sits 3 cm
+  // proud of the body sides so it reads from behind and the side.
+  const cladProfile = [
+    [-2.12, 0.40], [-2.20, 0.50], [-2.16, 0.66], [2.00, 0.66],
+    [2.18, 0.58], [2.22, 0.48], [2.08, 0.40],
+  ];
+  const cladding = new THREE.Mesh(extrudeSideProfile(cladProfile, C.width + 0.06, 0.03), claddingMat);
+  cladding.castShadow = true;
+  chassis.add(cladding);
 
   // Greenhouse (dark glass) + roof panel (panda upper).
   const cabinProfile = [
@@ -133,8 +145,8 @@ export function buildCar() {
   cabin.castShadow = true;
   chassis.add(cabin);
 
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(1.34, 0.05, 1.22), upperMat);
-  roof.position.set(0, 1.30, -0.44);
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(1.50, 0.05, 1.30), upperMat);
+  roof.position.set(0, 1.305, -0.45);
   roof.castShadow = true;
   chassis.add(roof);
 
@@ -144,21 +156,21 @@ export function buildCar() {
   bonnet.rotation.x = -0.045;
   chassis.add(bonnet);
 
-  // Bumpers: shallow, tucked under the body line (no floating slab).
-  const bumpF = new THREE.Mesh(new THREE.BoxGeometry(1.74, 0.22, 0.12), trimMat);
-  bumpF.position.set(0, 0.40, 2.08);
+  // Bumpers: chunky black slabs that stand proud of the body/cladding line.
+  const bumpF = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.26, 0.18), trimMat);
+  bumpF.position.set(0, 0.47, 2.18);
   chassis.add(bumpF);
-  const bumpR = new THREE.Mesh(new THREE.BoxGeometry(1.74, 0.22, 0.12), trimMat);
-  bumpR.position.set(0, 0.42, -2.08);
+  const bumpR = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.26, 0.18), trimMat);
+  bumpR.position.set(0, 0.49, -2.18);
   chassis.add(bumpR);
 
   // Head / tail lights.
   for (const side of [-1, 1]) {
     const head = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 0.06), headMat);
-    head.position.set(side * 0.58, 0.66, 2.17);
+    head.position.set(side * 0.58, 0.72, 2.20);
     chassis.add(head);
     const tail = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.14, 0.06), tailMat);
-    tail.position.set(side * 0.52, 0.72, -2.18);
+    tail.position.set(side * 0.52, 0.78, -2.20);
     chassis.add(tail);
   }
 
@@ -175,7 +187,7 @@ export function buildCar() {
   // Wheels: steer groups (front) containing spin meshes.
   const wheels = [];
   const steerGroups = [];
-  const wx = C.trackWidth / 2 + 0.14; // tyres protrude past the 0.89 m body half-width
+  const wx = C.trackWidth / 2 + 0.22; // tyres stand well proud of the 0.92 m clad half-width
   const positions = [
     [-wx, C.wheelRadius, 1.25, true],
     [wx, C.wheelRadius, 1.25, true],

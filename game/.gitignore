@@ -9,3 +9,9 @@ test/.chrome-profile-run/
 
 nul
 qa/out/
+
+# diagnostic scratch probes and capture dirs
+qa/.probe*.mjs
+qa/.shadowtest.png
+qa/zoom/
+log/

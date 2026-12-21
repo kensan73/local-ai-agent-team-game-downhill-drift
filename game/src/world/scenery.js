@@ -8,17 +8,18 @@ import { CONFIG } from '../config.js';
 
 function pineGeometry() {
   const parts = [];
-  const trunk = new THREE.CylinderGeometry(0.14, 0.2, 1.8, 5);
-  trunk.translate(0, 0.9, 0);
+  // Slightly fatter, taller trunk so it reads at distance under the foliage.
+  const trunk = new THREE.CylinderGeometry(0.17, 0.26, 2.0, 5);
+  trunk.translate(0, 1.0, 0);
   const cTrunk = new Float32Array(trunk.attributes.position.count * 3);
   for (let i = 0; i < cTrunk.length; i += 3) { cTrunk[i] = 0.32; cTrunk[i + 1] = 0.24; cTrunk[i + 2] = 0.16; }
   trunk.setAttribute('color', new THREE.BufferAttribute(cTrunk, 3));
   parts.push(trunk);
 
   const tiers = [
-    [1.7, 2.6, 1.1],
-    [1.3, 2.2, 2.5],
-    [0.9, 1.9, 3.8],
+    [1.7, 2.6, 1.25],
+    [1.3, 2.2, 2.6],
+    [0.9, 1.9, 3.9],
   ];
   for (const [r, h, y] of tiers) {
     const cone = new THREE.ConeGeometry(r, h, 7);
@@ -87,7 +88,8 @@ function scatter(track, count, geo, mat, opts, rng, obstacleEntries, kind) {
     if (cluster < opts.clusterMin && rng() > 0.12) continue;
 
     const s = opts.scaleMin + rng() * (opts.scaleMax - opts.scaleMin);
-    e.set(0, rng() * Math.PI * 2, 0);
+    const tilt = opts.tilt || 0;
+    e.set((rng() - 0.5) * tilt, rng() * Math.PI * 2, (rng() - 0.5) * tilt);
     q.setFromEuler(e);
     pos.set(x, y - 0.15 * s, z);
     scl.set(s, s * (0.85 + rng() * 0.3), s);
@@ -151,18 +153,19 @@ export function buildScenery(track, quality) {
 
   const trees = scatter(track, quality.trees, pineGeometry(), pineMat, {
     minRoadDist: 9.5, maxSlope: 1.1, clusterMin: 0.33,
-    scaleMin: 0.8, scaleMax: 1.9, hue: 0.30, hueVar: 0.07, sat: 0.25, light: 0.7, lightVar: 0.16,
+    scaleMin: 0.7, scaleMax: 1.45, hue: 0.30, hueVar: 0.10, sat: 0.28, light: 0.72, lightVar: 0.22,
     collision: 0.75,
   }, rng, obstacleEntries, 'trees');
 
   const shrubs = scatter(track, quality.shrubs, shrubGeometry(), shrubMat, {
-    minRoadDist: 6.5, maxSlope: 1.5, clusterMin: 0.0,
-    scaleMin: 0.6, scaleMax: 1.7, hue: 0.24, hueVar: 0.09, sat: 0.22, light: 0.7, lightVar: 0.18,
+    minRoadDist: 6.5, maxSlope: 1.5, clusterMin: 0.36,
+    scaleMin: 0.5, scaleMax: 1.8, hue: 0.24, hueVar: 0.12, sat: 0.25, light: 0.7, lightVar: 0.22,
   }, rng, null, null);
 
   const rocks = scatter(track, quality.rocks, rockGeometry(), rockMat, {
     minRoadDist: 6.0, maxSlope: 2.5, clusterMin: 0.0,
-    scaleMin: 0.5, scaleMax: 2.2, hue: 0.07, hueVar: 0.03, sat: 0.06, light: 0.55, lightVar: 0.14,
+    scaleMin: 0.4, scaleMax: 2.4, hue: 0.07, hueVar: 0.05, sat: 0.06, light: 0.55, lightVar: 0.20,
+    tilt: 0.5,
     collision: 0.85,
   }, rng, obstacleEntries, 'rocks');
 

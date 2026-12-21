@@ -25,7 +25,7 @@ export class SkidMarks {
     geo.setIndex(new THREE.BufferAttribute(this.indices, 1));
 
     const mat = new THREE.ShaderMaterial({
-      uniforms: { uFade: { value: 7.0 } },
+      uniforms: { uFade: { value: 8.0 } },
       vertexShader: /* glsl */ `
         attribute float aAge;
         varying float vAge;
@@ -40,7 +40,7 @@ export class SkidMarks {
         void main() {
           float a = 1.0 - smoothstep(0.0, uFade, vAge);
           if (a < 0.02) discard;
-          gl_FragColor = vec4(0.05, 0.045, 0.045, a * 0.75);
+          gl_FragColor = vec4(0.04, 0.036, 0.036, a * 0.9);
         }
       `,
       transparent: true,
@@ -61,18 +61,25 @@ export class SkidMarks {
   }
 
   // prev/now: {x, y, z} world positions of a wheel contact patch.
+  // NOTE: _last must be refreshed even when prev is null, otherwise the
+  // ring of "last positions" never starts and no segment is ever emitted.
   addSegment(wheelIdx, prev, now) {
-    if (!prev) return;
+    let l = this._last[wheelIdx];
+    if (!l) l = this._last[wheelIdx] = { x: 0, y: 0, z: 0 };
+    if (!prev) {
+      l.x = now.x; l.y = now.y; l.z = now.z;
+      return;
+    }
     const dx = now.x - prev.x, dz = now.z - prev.z;
-    if (dx * dx + dz * dz < 0.002) return;
+    if (dx * dx + dz * dz < 0.002) { l.x = now.x; l.y = now.y; l.z = now.z; return; }
 
-    // Perpendicular for the quad width.
+    // Perpendicular for the quad width (~0.26 m tyre track read).
     const len = Math.hypot(dx, dz) || 1;
-    const px = -dz / len * 0.11, pz = dx / len * 0.11;
+    const px = -dz / len * 0.15, pz = dx / len * 0.15;
     const q = this.next;
     this.next = (this.next + 1) % MAX;
     const v = q * 4;
-    const y = 0.03;
+    const y = 0.07; // lift clear of the road ribbon (p.y + 0.02) to avoid z-fight
     const p = this.positions;
     p[v * 3] = prev.x + px; p[v * 3 + 1] = prev.y + y; p[v * 3 + 2] = prev.z + pz;
     p[(v + 1) * 3] = prev.x - px; p[(v + 1) * 3 + 1] = prev.y + y; p[(v + 1) * 3 + 2] = prev.z - pz;
@@ -82,8 +89,6 @@ export class SkidMarks {
 
     this.mesh.geometry.attributes.position.needsUpdate = true;
     this.mesh.geometry.attributes.aAge.needsUpdate = true;
-    let l = this._last[wheelIdx];
-    if (!l) l = this._last[wheelIdx] = { x: 0, y: 0, z: 0 };
     l.x = now.x; l.y = now.y; l.z = now.z;
   }
 
@@ -94,7 +99,6 @@ export class SkidMarks {
     const a = this.ages;
     for (let i = 0; i < a.length; i++) if (a[i] < 1e8) a[i] += dt;
     this.mesh.geometry.attributes.aAge.needsUpdate = true;
-    // Track last positions for the segment test.
   }
 
   lastPos(wheelIdx) { return this._last[wheelIdx]; }

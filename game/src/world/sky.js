@@ -61,7 +61,9 @@ export function buildSky(scene, renderer) {
   envScene.add(envSky);
   const envRT = pmrem.fromScene(envScene, 0, 0.1, 5000);
   scene.environment = envRT.texture;
-  scene.environmentIntensity = 0.85;
+  // Kept low so the low late-afternoon sun casts readable shadows instead of
+  // the sky IBL washing them out.
+  scene.environmentIntensity = 0.33;
   pmrem.dispose();
 
   return { sky, sun, sunDir, hemi };
