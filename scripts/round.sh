@@ -8,9 +8,10 @@ R="$1"; SESSION="${2:-}"
 BASE="$(cd "$(dirname "$0")/.." && pwd)"
 mkdir -p "$BASE/log"
 cd "$BASE/game" || exit 1
+BR="round-$R"
+git checkout -q "$BR" 2>/dev/null || git checkout -q -b "$BR"
 if [ "$R" -ge 2 ]; then
-  export OPENCODE_ENABLE_EXA=1
-  : "${EXA_API_KEY:?set EXA_API_KEY for web search}"
+  if [ -n "${EXA_API_KEY:-}" ]; then export OPENCODE_ENABLE_EXA=1; else echo "note: EXA_API_KEY not set; round $R runs without web search" >&2; fi
 fi
 START=$(date -Iseconds)
 echo "round $R start $START session=${SESSION:-new}" >> "$BASE/log/rounds.log"
