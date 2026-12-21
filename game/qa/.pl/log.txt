@@ -1,0 +1,1 @@
+[1221/150807.450009:ERROR:headless/lib/headless_content_main_delegate.cc:254] Remote debugging pipe file descriptors are not open.

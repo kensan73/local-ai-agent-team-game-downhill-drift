@@ -1,0 +1,52 @@
+[307244:307244:1221/151615.370354:VERBOSE1:chrome/app/chrome_crash_reporter_client.cc:199] GetCollectStatsConsent(): is_official_chrome_build is false so returning false
+[307244:307244:1221/151615.373115:VERBOSE1:chrome/app/chrome_crash_reporter_client.cc:199] GetCollectStatsConsent(): is_official_chrome_build is false so returning false
+[307251:307251:1221/151615.392510:VERBOSE1:chrome/common/media/cdm_registration.cc:211] Registering bundled Widevine 4.10.2934.0
+[307251:307251:1221/151615.392746:INFO:third_party/webrtc/rtc_base/cpu_info.cc:75] Available number of cores: 24
+[307252:307252:1221/151615.392797:VERBOSE1:chrome/common/media/cdm_registration.cc:211] Registering bundled Widevine 4.10.2934.0
+[307252:307252:1221/151615.393010:INFO:third_party/webrtc/rtc_base/cpu_info.cc:75] Available number of cores: 24
+[307251:307251:1221/151615.393138:VERBOSE1:content/zygote/zygote_main_linux.cc:202] ZygoteMain: initializing 0 fork delegates
+[307252:307252:1221/151615.393380:VERBOSE1:content/zygote/zygote_main_linux.cc:202] ZygoteMain: initializing 0 fork delegates
+[307244:307244:1221/151615.394365:VERBOSE1:components/policy/core/common/config_dir_policy_loader.cc:120] Skipping mandatory platform policies because no policy file was found at: /etc/opt/chrome_for_testing/policies/managed
+[307244:307244:1221/151615.394375:VERBOSE1:components/policy/core/common/config_dir_policy_loader.cc:120] Skipping recommended platform policies because no policy file was found at: /etc/opt/chrome_for_testing/policies/recommended
+[307244:307244:1221/151615.395068:VERBOSE1:components/variations/service/variations_field_trial_creator.cc:634] Applying FieldTrialTestingConfig
+[307244:307244:1221/151615.396057:VERBOSE1:components/variations/service/variations_field_trial_creator.cc:399] VariationsSetupComplete
+[307244:307244:1221/151615.397119:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:138] No entry found for browser/global.
+[307244:307244:1221/151615.397132:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:138] No entry found for browser/*.
+[307244:307244:1221/151615.397137:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:138] No entry found for browser/amsc.
+[307244:307257:1221/151615.397854:VERBOSE1:dbus/bus.cc:915] Method call: message_type: MESSAGE_METHOD_CALL
+interface: org.freedesktop.DBus
+member: GetNameOwner
+signature: s
+
+string "org.freedesktop.login1"
+
+[307244:307244:1221/151615.398647:VERBOSE1:chrome/browser/media/webrtc/webrtc_event_log_manager.cc:122] WebRTC remote-bound event logging enabled.
+[307244:307244:1221/151615.399588:VERBOSE1:net/proxy_resolution/proxy_config_service_linux.cc:496] Will get proxy config from gsettings.
+[307244:307244:1221/151615.399693:VERBOSE1:net/proxy_resolution/proxy_config_service_linux.cc:1306] Obtained proxy settings from annotation hash code 11258689
+[307244:307244:1221/151615.399709:VERBOSE1:components/proxy_config/pref_proxy_config_tracker_impl.cc:462] 0x23bc000f1040: set chrome proxy config service to 0x23bc000d9500
+[307244:307244:1221/151615.401586:VERBOSE1:chrome/common/media/cdm_registration.cc:211] Registering bundled Widevine 4.10.2934.0
+[307244:307269:1221/151615.401944:VERBOSE1:base/files/file_util_posix.cc:309] Cannot stat "/home/ken/local-ai-agent-team-game/game/qa/.dm3/component_crx_cache/metadata.json": No such file or directory (2)
+[307244:307257:1221/151615.402189:VERBOSE1:dbus/bus.cc:915] Method call: message_type: MESSAGE_METHOD_CALL
+interface: org.freedesktop.DBus
+member: GetNameOwner
+signature: s
+
+string "org.chromium.bluetooth.Manager"
+
+[307244:307258:1221/151615.403014:VERBOSE1:content/browser/renderer_host/media/media_stream_manager.cc:1517] MSM::InitializeMaybeAsync([this=0x23bc0012c780])
+[307244:307258:1221/151615.403029:VERBOSE1:content/browser/renderer_host/media/media_stream_manager.cc:1517] MDM::MediaDevicesManager()
+[307244:307258:1221/151615.403035:VERBOSE1:content/browser/renderer_host/media/media_stream_manager.cc:1517] MSM::MediaStreamManager([this=0x23bc0012c780]))
+[307276:307276:1221/151615.405668:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:138] No entry found for gpu-process/global.
+[307276:307276:1221/151615.405759:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:138] No entry found for gpu-process/*.
+[307276:307276:1221/151615.405782:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:138] No entry found for gpu-process/amsc.
+[307276:307276:1221/151615.406361:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:138] No entry found for gpu-process/main.
+[307244:307256:1221/151615.407467:VERBOSE1:base/files/file_util_posix.cc:309] Cannot stat "/home/ken/local-ai-agent-team-game/game/qa/.dm3/Consent To Send Stats": No such file or directory (2)
+[307244:307244:1221/151615.409680:VERBOSE1:components/os_crypt/sync/key_storage_util_linux.cc:46] Password storage detected desktop environment: GNOME
+[307244:307244:1221/151615.409691:VERBOSE1:components/os_crypt/sync/key_storage_linux.cc:116] Selected backend for OSCrypt: GNOME_LIBSECRET
+[307279:307279:1221/151615.428359:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:138] No entry found for utility/global.
+[307279:307279:1221/151615.428401:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:138] No entry found for utility/*.
+[307279:307279:1221/151615.428405:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:138] No entry found for utility/amsc.
+[307279:307279:1221/151615.428915:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:138] No entry found for utility/main.
+[307276:307276:1221/151615.532045:WARNING:media/gpu/vaapi/vaapi_wrapper.cc:127] Should skip nVidia device named: nvidia-drm
+[307276:307276:1221/151615.545227:WARNING:sandbox/policy/linux/sandbox_linux.cc:405] InitializeSandbox() called with multiple threads in process gpu-process.
+[307276:307276:1221/151615.545698:VERBOSE1:components/viz/service/main/viz_main_impl.cc:86] VizNullHypothesis is disabled (not a warning)

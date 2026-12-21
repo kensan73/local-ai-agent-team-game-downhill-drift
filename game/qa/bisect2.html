@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<script>
+window.__errs = [];
+window.addEventListener('error', (e) => {
+  const t = e.target || {};
+  window.__errs.push('ERR: ' + (e.message || '?') + ' target=' + (t.tagName || '?') + (t.src ? ' src=' + t.src : ''));
+}, true);
+window.addEventListener('unhandledrejection', (e) => {
+  window.__errs.push('REJ: ' + ((e.reason && e.reason.message) || String(e.reason)));
+});
+</script>
+<script type="importmap">
+{
+  "imports": {
+    "three": "/node_modules/three/build/three.module.js",
+    "three/addons/": "/node_modules/three/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<script type="module">
+const deps = [
+  '/src/config.js', '/src/utils.js', '/src/input.js', '/src/camera.js', '/src/ui.js',
+  '/src/world/track.js', '/src/world/terrain.js', '/src/world/road.js',
+  '/src/line/racingline.js', '/src/world/scenery.js', '/src/world/sky.js',
+  '/src/fx/post.js', '/src/fx/skidmarks.js', '/src/fx/smoke.js',
+  '/src/car/car.js', '/src/car/physics.js',
+];
+window.__steps = [];
+const seen = new Set(performance.getEntriesByType('resource').map((e) => e.name));
+(async () => {
+  for (const d of deps) {
+    const before = new Set(seen);
+    try { await import(d); window.__steps.push(d + ' OK'); }
+    catch (e) { window.__steps.push(d + ' ERR ' + (e.message || e)); }
+    for (const e of performance.getEntriesByType('resource')) {
+      if (!before.has(e.name)) {
+        seen.add(e.name);
+        window.__steps.push('   req: ' + e.name.replace('http://127.0.0.1:8000', '') + ' [' + e.initiatorType + ']');
+      }
+    }
+  }
+  window.__done = true;
+})();
+</script>
+</body>
+</html>

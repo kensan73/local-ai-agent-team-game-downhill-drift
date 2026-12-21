@@ -1,0 +1,53 @@
+[304390:304390:1221/150451.507714:VERBOSE1:chrome/app/chrome_crash_reporter_client.cc:199] GetCollectStatsConsent(): is_official_chrome_build is false so returning false
+[304390:304390:1221/150451.510391:VERBOSE1:chrome/app/chrome_crash_reporter_client.cc:199] GetCollectStatsConsent(): is_official_chrome_build is false so returning false
+[304397:304397:1221/150451.528679:VERBOSE1:chrome/common/media/cdm_registration.cc:211] Registering bundled Widevine 4.10.2934.0
+[304397:304397:1221/150451.528909:INFO:third_party/webrtc/rtc_base/cpu_info.cc:75] Available number of cores: 24
+[304397:304397:1221/150451.529263:VERBOSE1:content/zygote/zygote_main_linux.cc:202] ZygoteMain: initializing 0 fork delegates
+[304398:304398:1221/150451.529406:VERBOSE1:chrome/common/media/cdm_registration.cc:211] Registering bundled Widevine 4.10.2934.0
+[304398:304398:1221/150451.529631:INFO:third_party/webrtc/rtc_base/cpu_info.cc:75] Available number of cores: 24
+[304398:304398:1221/150451.530003:VERBOSE1:content/zygote/zygote_main_linux.cc:202] ZygoteMain: initializing 0 fork delegates
+[304390:304390:1221/150451.531168:VERBOSE1:components/policy/core/common/config_dir_policy_loader.cc:120] Skipping mandatory platform policies because no policy file was found at: /etc/opt/chrome_for_testing/policies/managed
+[304390:304390:1221/150451.531177:VERBOSE1:components/policy/core/common/config_dir_policy_loader.cc:120] Skipping recommended platform policies because no policy file was found at: /etc/opt/chrome_for_testing/policies/recommended
+[304390:304390:1221/150451.531815:VERBOSE1:components/variations/service/variations_field_trial_creator.cc:634] Applying FieldTrialTestingConfig
+[304390:304390:1221/150451.532738:VERBOSE1:components/variations/service/variations_field_trial_creator.cc:399] VariationsSetupComplete
+[304390:304390:1221/150451.534138:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:138] No entry found for browser/global.
+[304390:304390:1221/150451.534157:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:138] No entry found for browser/*.
+[304390:304390:1221/150451.534164:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:138] No entry found for browser/amsc.
+[304390:304403:1221/150451.534625:VERBOSE1:dbus/bus.cc:915] Method call: message_type: MESSAGE_METHOD_CALL
+interface: org.freedesktop.DBus
+member: GetNameOwner
+signature: s
+
+string "org.freedesktop.login1"
+
+[304390:304390:1221/150451.535609:VERBOSE1:chrome/browser/media/webrtc/webrtc_event_log_manager.cc:122] WebRTC remote-bound event logging enabled.
+[304390:304390:1221/150451.536501:VERBOSE1:net/proxy_resolution/proxy_config_service_linux.cc:496] Will get proxy config from gsettings.
+[304390:304390:1221/150451.536590:VERBOSE1:net/proxy_resolution/proxy_config_service_linux.cc:1306] Obtained proxy settings from annotation hash code 11258689
+[304390:304390:1221/150451.536609:VERBOSE1:components/proxy_config/pref_proxy_config_tracker_impl.cc:462] 0x3964044e9040: set chrome proxy config service to 0x3964044f4a80
+[304390:304390:1221/150451.538380:VERBOSE1:chrome/common/media/cdm_registration.cc:211] Registering bundled Widevine 4.10.2934.0
+[304390:304415:1221/150451.538932:VERBOSE1:base/files/file_util_posix.cc:309] Cannot stat "/home/ken/local-ai-agent-team-game/game/qa/.fg/component_crx_cache/metadata.json": No such file or directory (2)
+[304390:304403:1221/150451.539141:VERBOSE1:dbus/bus.cc:915] Method call: message_type: MESSAGE_METHOD_CALL
+interface: org.freedesktop.DBus
+member: GetNameOwner
+signature: s
+
+string "org.chromium.bluetooth.Manager"
+
+[304390:304404:1221/150451.539691:VERBOSE1:content/browser/renderer_host/media/media_stream_manager.cc:1517] MSM::InitializeMaybeAsync([this=0x39640452c780])
+[304390:304404:1221/150451.539718:VERBOSE1:content/browser/renderer_host/media/media_stream_manager.cc:1517] MDM::MediaDevicesManager()
+[304390:304404:1221/150451.539725:VERBOSE1:content/browser/renderer_host/media/media_stream_manager.cc:1517] MSM::MediaStreamManager([this=0x39640452c780]))
+[304423:304423:1221/150451.541944:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:138] No entry found for gpu-process/global.
+[304423:304423:1221/150451.542038:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:138] No entry found for gpu-process/*.
+[304423:304423:1221/150451.542065:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:138] No entry found for gpu-process/amsc.
+[304423:304423:1221/150451.542596:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:138] No entry found for gpu-process/main.
+[304390:304402:1221/150451.544017:VERBOSE1:base/files/file_util_posix.cc:309] Cannot stat "/home/ken/local-ai-agent-team-game/game/qa/.fg/Consent To Send Stats": No such file or directory (2)
+[304390:304390:1221/150451.546409:VERBOSE1:components/os_crypt/sync/key_storage_util_linux.cc:46] Password storage detected desktop environment: GNOME
+[304390:304390:1221/150451.546420:VERBOSE1:components/os_crypt/sync/key_storage_linux.cc:116] Selected backend for OSCrypt: GNOME_LIBSECRET
+[304426:304426:1221/150451.563514:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:138] No entry found for utility/global.
+[304426:304426:1221/150451.563550:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:138] No entry found for utility/*.
+[304426:304426:1221/150451.563554:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:138] No entry found for utility/amsc.
+[304426:304426:1221/150451.564041:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:138] No entry found for utility/main.
+[304423:304423:1221/150451.659430:WARNING:media/gpu/vaapi/vaapi_wrapper.cc:127] Should skip nVidia device named: nvidia-drm
+[304423:304423:1221/150451.671621:WARNING:sandbox/policy/linux/sandbox_linux.cc:405] InitializeSandbox() called with multiple threads in process gpu-process.
+[304423:304423:1221/150451.672041:VERBOSE1:components/viz/service/main/viz_main_impl.cc:86] VizNullHypothesis is disabled (not a warning)
+[304390:304408:1221/150501.491790:VERBOSE1:chrome/browser/shutdown_signal_handlers_posix.cc:131] Handling shutdown for signal 15.

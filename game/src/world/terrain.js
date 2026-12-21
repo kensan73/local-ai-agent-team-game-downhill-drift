@@ -1,0 +1,138 @@
+// Heightfield terrain around the course: road bench, hillside, cliff and
+// valley floor, coloured per-vertex with procedural fragment noise.
+
+import * as THREE from 'three';
+import { clamp, lerp, smoothstep, fbm2, valueNoise2 } from '../utils.js';
+import { GLSL_NOISE } from '../shaders/common.js';
+
+const RES = 3.2;      // metres per vertex
+const MARGIN = 430;   // metres beyond the course bounding box
+
+export function buildTerrain(track) {
+  let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9;
+  for (const p of track.points) {
+    if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+    if (p.z < minZ) minZ = p.z; if (p.z > maxZ) maxZ = p.z;
+  }
+  minX -= MARGIN; maxX += MARGIN; minZ -= MARGIN; maxZ += MARGIN;
+
+  const nx = Math.round((maxX - minX) / RES) + 1;
+  const nz = Math.round((maxZ - minZ) / RES) + 1;
+  const count = nx * nz;
+
+  const positions = new Float32Array(count * 3);
+  const colors = new Float32Array(count * 3);
+
+  const cGrass = new THREE.Color(0x4e6b34);
+  const cDry = new THREE.Color(0x9a8a54);
+  const cRock = new THREE.Color(0x8a8177);
+  const cRockDark = new THREE.Color(0x6b635a);
+  const cGravel = new THREE.Color(0x6f6c66);
+  const cValley = new THREE.Color(0x49523a);
+  const tmp = new THREE.Color();
+
+  let vi = 0;
+  for (let iz = 0; iz < nz; iz++) {
+    const z = minZ + iz * RES;
+    for (let ix = 0; ix < nx; ix++) {
+      const x = minX + ix * RES;
+      const h = track.terrainHeight(x, z);
+      positions[vi * 3] = x;
+      positions[vi * 3 + 1] = h;
+      positions[vi * 3 + 2] = z;
+
+      // Colour by side, slope and distance from the road.
+      const near = track.nearest(x, z);
+      const ad = Math.abs(near.d);
+      const sd = near.d * track.hillSide[near.i];
+      const slope = Math.abs(
+        track.terrainHeight(x + RES, z) - track.terrainHeight(x - RES, z)
+      ) / (2 * RES) + Math.abs(
+        track.terrainHeight(x, z + RES) - track.terrainHeight(x, z - RES)
+      ) / (2 * RES);
+
+      const n1 = fbm2(x * 0.02, z * 0.02, 3);
+      const n2 = valueNoise2(x * 0.11 + 7, z * 0.11 - 3);
+
+      if (ad < 6.5) {
+        // Grey gravel shoulder, strong noise variation.
+        tmp.copy(cGravel).lerp(cRock, 0.25 + n2 * 0.5);
+      } else if (sd > 0) {
+        tmp.copy(cGrass).lerp(cDry, smoothstep(0.35, 0.75, n1));
+        tmp.lerp(cRock, smoothstep(0.55, 1.1, slope) * 0.85);
+        if (ad > 120) tmp.lerp(cRockDark, smoothstep(120, 320, ad) * 0.4);
+      } else {
+        tmp.copy(cRock).lerp(cRockDark, 0.35 + 0.3 * n1);
+        // Horizontal rock strata on the cliff face.
+        const strata = 0.5 + 0.5 * Math.sin(h * 0.35 + n1 * 3.0);
+        tmp.lerp(cRockDark, strata * 0.6);
+        tmp.lerp(cRockDark, smoothstep(0.9, 1.6, slope) * 0.5);
+        if (ad > 320) tmp.lerp(cValley, smoothstep(320, 430, ad) * 0.8);
+      }
+      // Patchy variation everywhere.
+      const v = 0.9 + 0.2 * n2;
+      colors[vi * 3] = tmp.r * v;
+      colors[vi * 3 + 1] = tmp.g * v;
+      colors[vi * 3 + 2] = tmp.b * v;
+      vi++;
+    }
+  }
+
+  const indices = new Uint32Array((nx - 1) * (nz - 1) * 6);
+  let ii = 0;
+  for (let iz = 0; iz < nz - 1; iz++) {
+    for (let ix = 0; ix < nx - 1; ix++) {
+      const a = iz * nx + ix, b = a + 1, c = a + nx, d = c + 1;
+      indices[ii++] = a; indices[ii++] = c; indices[ii++] = b;
+      indices[ii++] = b; indices[ii++] = c; indices[ii++] = d;
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.setIndex(new THREE.BufferAttribute(indices, 1));
+  geo.computeVertexNormals();
+
+  const mat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.96,
+    metalness: 0.0,
+  });
+  // Break up the vertex colours with procedural noise in the fragment stage.
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = 'varying vec3 vWPos;\nvarying vec3 vWNormal;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+      vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+      vWNormal = normalize(mat3(modelMatrix) * normal);`
+    );
+    shader.fragmentShader =
+      'varying vec3 vWPos;\nvarying vec3 vWNormal;\n' + GLSL_NOISE + '\n' + shader.fragmentShader.replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        float tn = fbm(vWPos.xz * 0.35);
+        float tn2 = vnoise(vWPos.xz * 2.2);
+        float slopeUp = clamp(vWNormal.y, 0.0, 1.0);
+        // The XZ noise reads as vertical stripes on cliffs, so fade it out on
+        // steep faces where the height strata below take over.
+        diffuseColor.rgb *= mix(1.0, 0.82 + 0.36 * tn + 0.10 * tn2, mix(0.30, 1.0, slopeUp));
+        // Fine detail octave, faded out with distance to avoid shimmer.
+        float distToCamera = length(vWPos - cameraPosition);
+        float detailFade = 1.0 - smoothstep(60.0, 200.0, distToCamera);
+        float tn3 = vnoise(vWPos.xz * 8.0);
+        diffuseColor.rgb *= 1.0 + (tn3 - 0.5) * 0.24 * detailFade;
+        // Height-based strata masked to steep faces (cliffs).
+        float str = 0.5 + 0.5 * sin(vWPos.y * 0.9 + fbm(vWPos.xz * 0.15) * 4.0);
+        diffuseColor.rgb *= mix(1.0, 0.82 + 0.36 * str, 1.0 - slopeUp);
+        // Darken steep slopes (less ambient bounce, exposed rock).
+        diffuseColor.rgb *= mix(0.85, 1.0, slopeUp);`
+      );
+  };
+  mat.customProgramCacheKey = () => 'terrain';
+
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.receiveShadow = true;
+  mesh.name = 'terrain';
+  return mesh;
+}

@@ -1,0 +1,229 @@
+// The road itself: asphalt ribbon with procedural shader (grain, patches, tar
+// lines, edge lines, dashed centre line, worn groove under the racing line),
+// cliff-side guardrail, roadside markers and the finish line.
+
+import * as THREE from 'three';
+import { CONFIG } from '../config.js';
+import { GLSL_NOISE } from '../shaders/common.js';
+import { DS } from './track.js';
+
+function makeLineTexture(track, line) {
+  const W = 2048;
+  const data = new Float32Array(W);
+  const n = track.points.length;
+  for (let i = 0; i < W; i++) {
+    const fi = (i / W) * (n - 1);
+    const i0 = Math.floor(fi), t = fi - i0;
+    const o = line.offsets[i0] * (1 - t) + line.offsets[Math.min(n - 1, i0 + 1)] * t;
+    data[i] = (o / line.maxOff) * 0.5 + 0.5;
+  }
+  const tex = new THREE.DataTexture(data, W, 1, THREE.RedFormat, THREE.FloatType);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export function buildRoad(track, line) {
+  const group = new THREE.Group();
+  group.name = 'road';
+  const half = CONFIG.road.halfWidth;
+  const n = track.points.length;
+
+  // ---- Ribbon geometry -------------------------------------------------
+  const positions = new Float32Array(n * 2 * 3);
+  const lateral = new Float32Array(n * 2);
+  const along = new Float32Array(n * 2);
+  const normals = new Float32Array(n * 2 * 3);
+  const uvs = new Float32Array(n * 2 * 2);
+  const indices = new Uint32Array((n - 1) * 6);
+
+  for (let i = 0; i < n; i++) {
+    const p = track.points[i];
+    const r = track.rights[i];
+    for (let k = 0; k < 2; k++) {
+      const side = k === 0 ? -1 : 1;
+      const v = (i * 2 + k);
+      positions[v * 3] = p.x + r.x * half * side;
+      positions[v * 3 + 1] = p.y + 0.02;
+      positions[v * 3 + 2] = p.z + r.z * half * side;
+      normals[v * 3 + 1] = 1;
+      lateral[v] = half * side;
+      along[v] = i * DS;
+      uvs[v * 2] = k;
+      uvs[v * 2 + 1] = i * DS;
+    }
+    if (i < n - 1) {
+      const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
+      const o = i * 6;
+      indices[o] = a; indices[o + 1] = b; indices[o + 2] = c;
+      indices[o + 3] = b; indices[o + 4] = d; indices[o + 5] = c;
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setAttribute('aLateral', new THREE.BufferAttribute(lateral, 1));
+  geo.setAttribute('aAlong', new THREE.BufferAttribute(along, 1));
+  geo.setIndex(new THREE.BufferAttribute(indices, 1));
+
+  const lineTex = makeLineTexture(track, line);
+  const mat = new THREE.MeshStandardMaterial({ roughness: 0.94, metalness: 0.0 });
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uLine = { value: lineTex };
+    shader.uniforms.uHalf = { value: half };
+    shader.uniforms.uLen = { value: track.length };
+    shader.uniforms.uMaxOff = { value: line.maxOff };
+    shader.uniforms.uGroove = { value: CONFIG.road.grooveHalf };
+    shader.uniforms.uEdgeInset = { value: CONFIG.road.edgeLineInset };
+    shader.uniforms.uEdgeW = { value: CONFIG.road.edgeLineWidth };
+
+    shader.vertexShader =
+      'attribute float aLateral;\nattribute float aAlong;\nvarying float vLat;\nvarying float vAlong;\nvarying vec3 vWPos;\n' +
+      shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vLat = aLateral; vAlong = aAlong;
+        vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`
+      );
+
+    shader.fragmentShader =
+      `uniform sampler2D uLine;\nuniform float uHalf;\nuniform float uLen;\nuniform float uMaxOff;\nuniform float uGroove;\nuniform float uEdgeInset;\nuniform float uEdgeW;\nvarying float vLat;\nvarying float vAlong;\nvarying vec3 vWPos;\n` +
+      GLSL_NOISE + '\n' +
+      shader.fragmentShader
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+          float grain = vnoise(vWPos.xz * 6.0);
+          float patchN = fbm(vWPos.xz * 0.045);
+          vec3 asphalt = mix(vec3(0.075, 0.078, 0.085), vec3(0.11, 0.112, 0.12), patchN);
+          asphalt *= 0.88 + 0.26 * grain;
+          float tarN = vnoise(vWPos.xz * 0.17 + fbm(vWPos.xz * 0.05) * 1.6);
+          float tar = smoothstep(0.05, 0.0, abs(tarN - 0.5));
+          asphalt = mix(asphalt, vec3(0.028), tar * 0.75);
+          float wear = 0.72 + 0.28 * vnoise(vec2(vAlong * 2.7, vLat * 5.0));
+          float edgeC = uHalf - uEdgeInset;
+          float edge = smoothstep(uEdgeW, uEdgeW * 0.35, abs(abs(vLat) - edgeC)) * wear;
+          float dash = step(mod(vAlong, 12.0), 5.0) * smoothstep(0.11, 0.05, abs(vLat)) * wear;
+          vec3 lineCol = vec3(0.72, 0.72, 0.66);
+          vec3 col = mix(asphalt, lineCol, clamp(edge + dash, 0.0, 1.0));
+          float roff = (texture2D(uLine, vec2(vAlong / uLen, 0.5)).r * 2.0 - 1.0) * uMaxOff;
+          float groove = smoothstep(uGroove, uGroove * 0.3, abs(vLat - roff));
+          col *= 1.0 - groove * 0.45;
+          // Warm sun-bleached patches breaking up the grey.
+          col = mix(col, vec3(0.12, 0.10, 0.08), smoothstep(0.4, 0.9, fbm(vWPos.xz * 0.02)) * 0.35);
+          diffuseColor.rgb = col;`
+        )
+        .replace(
+          '#include <roughnessmap_fragment>',
+          `#include <roughnessmap_fragment>
+          roughnessFactor *= (0.75 + 0.35 * grain) * (1.0 - groove * 0.4);`
+        );
+  };
+  mat.customProgramCacheKey = () => 'road';
+
+  const road = new THREE.Mesh(geo, mat);
+  road.receiveShadow = true;
+  road.name = 'roadSurface';
+  group.add(road);
+
+  // ---- Guardrail on the cliff side -------------------------------------
+  const railOff = half + 1.15;
+  const railPos = new Float32Array(n * 2 * 3);
+  const railIdx = new Uint32Array((n - 1) * 6);
+  for (let i = 0; i < n; i++) {
+    const p = track.points[i];
+    const r = track.rights[i];
+    const d = -track.hillSide[i] * railOff;
+    for (let k = 0; k < 2; k++) {
+      const v = i * 2 + k;
+      railPos[v * 3] = p.x + r.x * d;
+      railPos[v * 3 + 1] = p.y + 0.42 + k * 0.26;
+      railPos[v * 3 + 2] = p.z + r.z * d;
+    }
+    if (i < n - 1) {
+      const a = i * 2, b = a + 1, c = a + 2, dd = a + 3;
+      const o = i * 6;
+      railIdx[o] = a; railIdx[o + 1] = b; railIdx[o + 2] = c;
+      railIdx[o + 3] = b; railIdx[o + 4] = dd; railIdx[o + 5] = c;
+    }
+  }
+  const railGeo = new THREE.BufferGeometry();
+  railGeo.setAttribute('position', new THREE.BufferAttribute(railPos, 3));
+  railGeo.setIndex(new THREE.BufferAttribute(railIdx, 1));
+  railGeo.computeVertexNormals();
+  const railMat = new THREE.MeshStandardMaterial({
+    color: 0x9ea4ab, metalness: 0.7, roughness: 0.42, side: THREE.DoubleSide,
+  });
+  const rail = new THREE.Mesh(railGeo, railMat);
+  rail.castShadow = true;
+  rail.receiveShadow = true;
+  group.add(rail);
+
+  // Guardrail posts every ~6 m.
+  const postCount = Math.floor(n / 3);
+  const postGeo = new THREE.BoxGeometry(0.1, 0.85, 0.14);
+  const postMat = new THREE.MeshStandardMaterial({ color: 0x6d7278, metalness: 0.5, roughness: 0.6 });
+  const posts = new THREE.InstancedMesh(postGeo, postMat, postCount);
+  const m4 = new THREE.Matrix4();
+  let pi = 0;
+  for (let i = 0; i < n && pi < postCount; i += 3) {
+    const p = track.points[i];
+    const r = track.rights[i];
+    const d = -track.hillSide[i] * (railOff - 0.12);
+    m4.makeTranslation(p.x + r.x * d, p.y + 0.42, p.z + r.z * d);
+    posts.setMatrixAt(pi++, m4);
+  }
+  posts.count = pi;
+  posts.instanceMatrix.needsUpdate = true;
+  group.add(posts);
+
+  // ---- White roadside markers on the hill side every ~30 m -------------
+  const markCount = Math.floor(n / 15);
+  const markGeo = new THREE.BoxGeometry(0.09, 1.0, 0.09);
+  const markMat = new THREE.MeshStandardMaterial({ color: 0xd9d9d2, roughness: 0.7 });
+  const marks = new THREE.InstancedMesh(markGeo, markMat, markCount);
+  let mi = 0;
+  for (let i = 0; i < n && mi < markCount; i += 15) {
+    const p = track.points[i];
+    const r = track.rights[i];
+    const d = track.hillSide[i] * (half + 0.85);
+    m4.makeTranslation(p.x + r.x * d, p.y + 0.5, p.z + r.z * d);
+    marks.setMatrixAt(mi++, m4);
+  }
+  marks.count = mi;
+  marks.instanceMatrix.needsUpdate = true;
+  group.add(marks);
+
+  // ---- Finish line ------------------------------------------------------
+  const checkData = new Uint8Array(64 * 8 * 4);
+  for (let y = 0; y < 8; y++) {
+    for (let x = 0; x < 64; x++) {
+      const on = ((x >> 3) + (y >> 3)) % 2 === 0;
+      const c = on ? 235 : 22;
+      const o = (y * 64 + x) * 4;
+      checkData[o] = c; checkData[o + 1] = c; checkData[o + 2] = c; checkData[o + 3] = 255;
+    }
+  }
+  const checkTex = new THREE.DataTexture(checkData, 64, 8);
+  checkTex.colorSpace = THREE.SRGBColorSpace;
+  checkTex.magFilter = THREE.NearestFilter;
+  checkTex.needsUpdate = true;
+
+  const fs = track.length - 26;
+  const fr = { pos: new THREE.Vector3(), tangent: new THREE.Vector3() };
+  track.sample(fs, fr);
+  const finGeo = new THREE.PlaneGeometry(half * 2 + 0.6, 2.4);
+  finGeo.rotateX(-Math.PI / 2);
+  const finMat = new THREE.MeshStandardMaterial({ map: checkTex, roughness: 0.85 });
+  const finish = new THREE.Mesh(finGeo, finMat);
+  const yaw = Math.atan2(fr.tangent.x, fr.tangent.z);
+  finish.position.set(fr.pos.x, fr.pos.y + 0.045, fr.pos.z);
+  finish.rotation.y = yaw;
+  finish.receiveShadow = true;
+  group.add(finish);
+
+  return group;
+}

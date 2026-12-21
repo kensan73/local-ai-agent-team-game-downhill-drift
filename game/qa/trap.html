@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<script>
+window.__errs = [];
+window.addEventListener('error', (e) => {
+  const t = e.target || {};
+  window.__errs.push('ERR: ' + (e.message || '?') + ' @ ' + (e.filename || '?') + ':' + (e.lineno || '?') + ' target=' + (t.tagName || '?') + (t.src ? ' src=' + t.src : '') + (t.href ? ' href=' + t.href : ''));
+}, true);
+window.addEventListener('unhandledrejection', (e) => {
+  window.__errs.push('REJ: ' + ((e.reason && (e.reason.stack || e.reason.message)) || String(e.reason)));
+});
+const _ce = console.error;
+console.error = function (...a) {
+  window.__errs.push('CONSOLE.ERROR: ' + a.map((x) => (x && x.stack) || String(x)).join(' '));
+  return _ce.apply(console, a);
+};
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Mountain Drift (trap)</title>
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #0a0e12; }
+  #game { position: fixed; inset: 0; }
+  canvas { display: block; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "/node_modules/three/build/three.module.js",
+    "three/addons/": "/node_modules/three/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+  <div id="game"></div>
+  <div id="ui"></div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

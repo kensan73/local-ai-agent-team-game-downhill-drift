@@ -1,0 +1,329 @@
+// Entry point: builds the world, runs the fixed-step physics + render loop,
+// handles scoring, quality toggle (G), reset (R), help (H) and exposes the
+// QA hooks window.__drift / window.__ready.
+
+import * as THREE from 'three';
+import { CONFIG } from './config.js';
+import { clamp, damp } from './utils.js';
+import { Track } from './world/track.js';
+import { buildTerrain } from './world/terrain.js';
+import { buildRoad } from './world/road.js';
+import { computeRacingLine, buildRacingLineMesh } from './line/racingline.js';
+import { buildScenery } from './world/scenery.js';
+import { buildSky, updateSun } from './world/sky.js';
+import { buildPost, updateGodRays } from './fx/post.js';
+import { SkidMarks } from './fx/skidmarks.js';
+import { Smoke } from './fx/smoke.js';
+import { buildCar } from './car/car.js';
+import { CarPhysics } from './car/physics.js';
+import { Input } from './input.js';
+import { ChaseCamera } from './camera.js';
+import { UI } from './ui.js';
+
+function boot() {
+  const container = document.getElementById('game');
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  container.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(
+    CONFIG.camera.fovBase, window.innerWidth / window.innerHeight, 0.3, 9000
+  );
+
+  // ---- World -------------------------------------------------------------
+  const track = new Track();
+  scene.add(buildTerrain(track));
+  const line = computeRacingLine(track);
+  scene.add(buildRoad(track, line));
+  const racingLine = buildRacingLineMesh(track, line);
+  scene.add(racingLine);
+
+  let qualityLevel = 'high';
+  const scenery = buildScenery(track, CONFIG.quality[qualityLevel]);
+  scene.add(scenery.group);
+
+  const skyRig = buildSky(scene, renderer);
+  const post = buildPost(renderer, scene, camera);
+
+  const skids = new SkidMarks(scene);
+  const smoke = new Smoke(scene);
+
+  const carModel = buildCar();
+  scene.add(carModel.root);
+  const physics = new CarPhysics(track, scenery.obstacles);
+  const chase = new ChaseCamera(camera);
+  const input = new Input();
+  const ui = new UI();
+
+  // ---- Scoring state -----------------------------------------------------
+  const scoreState = {
+    score: 0, combo: 1, driftTime: 0, grace: 0, hairpins: 0, timeMs: 0,
+  };
+
+  function resetCarToRoad() {
+    const near = track.nearest(physics.pos.x, physics.pos.z);
+    physics.reset(near.s);
+    skids.clearLast();
+  }
+
+  function fullRestart() {
+    physics.reset(0);
+    scoreState.score = 0;
+    scoreState.combo = 1;
+    scoreState.driftTime = 0;
+    scoreState.grace = 0;
+    scoreState.hairpins = 0;
+    scoreState.timeMs = 0;
+    skids.clearLast();
+    ui.hideResults();
+  }
+
+  // ---- Quality toggle ----------------------------------------------------
+  function applyQuality(level) {
+    qualityLevel = level;
+    const q = CONFIG.quality[level];
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, q.pixelRatio));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    post.composer.setPixelRatio(Math.min(window.devicePixelRatio, q.pixelRatio));
+    post.composer.setSize(window.innerWidth, window.innerHeight);
+    post.bloom.enabled = q.bloom;
+    post.godRays.enabled = q.godRays;
+
+    skyRig.sun.shadow.mapSize.set(q.shadowMap, q.shadowMap);
+    if (skyRig.sun.shadow.map) {
+      skyRig.sun.shadow.map.dispose();
+      skyRig.sun.shadow.map = null;
+    }
+
+    // Assign the full stored count on 'high' (not min() against the current,
+    // one-way, count); clamp to the total placed instances on 'low'.
+    const setCount = (mesh, lowMax) => {
+      const high = mesh.userData.highCount;
+      mesh.count = level === 'high' ? high : Math.min(lowMax, high);
+    };
+    setCount(scenery.trees, CONFIG.quality.low.trees);
+    setCount(scenery.shrubs, CONFIG.quality.low.shrubs);
+    setCount(scenery.rocks, CONFIG.quality.low.rocks);
+    // Rebuild the obstacle hash so culled instances stop colliding.
+    scenery.setObstacles();
+  }
+  applyQuality('high');
+
+  // ---- Keys --------------------------------------------------------------
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'KeyG') applyQuality(qualityLevel === 'high' ? 'low' : 'high');
+    if (e.code === 'KeyH') ui.toggleHelp();
+    if (e.code === 'KeyR') {
+      if (physics.finished) fullRestart();
+      else resetCarToRoad();
+    }
+  });
+
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    post.composer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  // ---- Car visuals -------------------------------------------------------
+  const _fwd = new THREE.Vector3();
+  const _rgt = new THREE.Vector3();
+  const _wp = new THREE.Vector3();
+  const _emitVel = new THREE.Vector3();
+  const _prevL = { x: 0, y: 0, z: 0 };
+  const _prevR = { x: 0, y: 0, z: 0 };
+  let chassisRoll = 0, chassisPitch = 0;
+
+  function wheelWorld(side, out) {
+    // side: -1 left, +1 right (car-local x); rear axle at local z = -1.25.
+    _fwd.set(Math.sin(physics.heading), 0, Math.cos(physics.heading));
+    _rgt.set(-_fwd.z, 0, _fwd.x);
+    const x = physics.pos.x + _rgt.x * side * 0.92 - _fwd.x * 1.25;
+    const z = physics.pos.z + _rgt.z * side * 0.92 - _fwd.z * 1.25;
+    out.x = x; out.z = z;
+    out.y = track.terrainHeight(x, z) + 0.02;
+    return out;
+  }
+
+  function updateCarVisuals(dt) {
+    carModel.root.position.copy(physics.pos);
+    carModel.root.rotation.y = physics.heading;
+
+    const rollTarget = -physics.steer * Math.min(1, physics.speed / 16) * 0.10;
+    const pitchTarget = input.throttle ? -0.022 : input.brake && physics.speed > 2 ? 0.035 : 0;
+    chassisRoll = damp(chassisRoll, rollTarget, 7, dt);
+    chassisPitch = damp(chassisPitch, pitchTarget, 5, dt);
+    carModel.chassis.rotation.z = chassisRoll;
+    carModel.chassis.rotation.x = chassisPitch;
+
+    const steerAngle = physics.steer * 0.42;
+    for (const g of carModel.steerGroups) g.rotation.y = steerAngle;
+    for (const w of carModel.wheels) w.rotation.x = physics.wheelSpin;
+  }
+
+  function updateFx(dt) {
+    const driftingHard = physics.drifting || (input.handbrake && physics.speed > 6);
+    if (driftingHard && !physics.offroad) {
+      wheelWorld(-1, _prevL);
+      wheelWorld(1, _prevR);
+      const l = skids.lastPos(0);
+      const r = skids.lastPos(1);
+      skids.addSegment(0, l, _prevL);
+      skids.addSegment(1, r, _prevR);
+      // Smoke from between the rear wheels.
+      _wp.set(
+        (physics.pos.x - _prevL.x + physics.pos.x - _prevR.x) / 2,
+        physics.pos.y,
+        (physics.pos.z - _prevL.z + physics.pos.z - _prevR.z) / 2
+      );
+      _emitVel.set(physics.vel.x, 0, physics.vel.y);
+      smoke.update(dt, true, _wp, _emitVel,
+        Math.min(1, Math.abs(physics.slip) / 0.5));
+    } else {
+      skids.clearLast();
+      smoke.update(dt, false, null, null, 0);
+    }
+    skids.update(dt);
+  }
+
+  // ---- Scoring -----------------------------------------------------------
+  function updateScore(dt) {
+    if (physics.finished) return;
+    scoreState.timeMs += dt * 1000;
+    if (physics.drifting) {
+      scoreState.driftTime += dt;
+      scoreState.grace = 0;
+      const rate = CONFIG.score.perSecondBase *
+        clamp(physics.speed / 20, 0, 2.2) *
+        clamp(Math.abs(physics.slip) / 0.35, 0.2, 2.4);
+      scoreState.combo = 1 + Math.min(
+        CONFIG.score.comboMax - 1,
+        Math.floor(scoreState.driftTime / CONFIG.score.comboGrowTime)
+      );
+      scoreState.score += rate * scoreState.combo * dt;
+    } else {
+      scoreState.grace += dt;
+      if (scoreState.grace > CONFIG.score.comboGrace) {
+        scoreState.combo = 1;
+        scoreState.driftTime = 0;
+      }
+    }
+    if (physics.events.hairpinBonus > 0 && physics.drifting) {
+      scoreState.hairpins += physics.events.hairpinBonus;
+      scoreState.score += CONFIG.score.hairpinBonus * physics.events.hairpinBonus;
+      ui.toast(`HAIRPIN  +${CONFIG.score.hairpinBonus * physics.events.hairpinBonus}`);
+    }
+  }
+
+  // ---- QA hooks ----------------------------------------------------------
+  const driftState = {
+    position: { x: 0, y: 0, z: 0 },
+    heading: 0, speed: 0, driftAngle: 0, drifting: false,
+    score: 0, progress: 0, timeMs: 0, fps: 0,
+  };
+  window.__drift = driftState;
+  window.__scene = scene; // QA/debug: scene graph inspection.
+
+  // QA autopilot hook: track length + centerline sampling for test steering.
+  const _qaOut = { pos: new THREE.Vector3(), tangent: new THREE.Vector3(), right: new THREE.Vector3() };
+  window.__qa = {
+    len: track.length,
+    sample(s) {
+      track.sample(s, _qaOut);
+      return { tan: [_qaOut.tangent.x, _qaOut.tangent.z] };
+    },
+  };
+
+  // ---- Main loop ---------------------------------------------------------
+  const FIXED = 1 / 120;
+  let acc = 0;
+  let last = performance.now();
+  let fpsEma = 60;
+  let firstFrame = true;
+
+  function frame(now) {
+    requestAnimationFrame(frame);
+    try {
+      let dt = (now - last) / 1000;
+      last = now;
+      if (dt > 0.25) dt = 0.25;
+      fpsEma += (1 / Math.max(dt, 1e-4) - fpsEma) * 0.05;
+
+      // Fixed-step physics.
+      const inp = input.sample();
+      acc += dt;
+      let steps = 0;
+      while (acc >= FIXED && steps < 8) {
+        physics.step(FIXED, physics.finished ? { throttle: false, brake: false, handbrake: false, steerTarget: 0 } : inp);
+        acc -= FIXED;
+        steps++;
+      }
+      if (steps === 8) acc = 0;
+
+      updateScore(dt);
+      updateCarVisuals(dt);
+      updateFx(dt);
+      chase.update(physics, dt, physics.speed);
+
+      // Racing line + sun + god rays follow the car.
+      racingLine.material.uniforms.uTime.value = now / 1000;
+      racingLine.material.uniforms.uCarPos.value.copy(physics.pos);
+      scenery.pineSway.value = now / 1000;
+      updateSun(skyRig.sun, skyRig.sunDir, physics.pos);
+      // God rays: occluded when a ridge blocks the sun ray from the car.
+      let sunVisible = true;
+      {
+        const sd = skyRig.sunDir;
+        for (let t = 25; t <= 400; t += 25) {
+          const sx = physics.pos.x + sd.x * t;
+          const sy = physics.pos.y + sd.y * t;
+          const sz = physics.pos.z + sd.z * t;
+          if (track.terrainHeight(sx, sz) > sy) { sunVisible = false; break; }
+        }
+      }
+      updateGodRays(post.godRays, camera, skyRig.sunDir, sunVisible, dt);
+
+      if (physics.finished && ui.elResults.classList.contains('hidden')) {
+        ui.showResults({
+          timeMs: scoreState.timeMs,
+          score: scoreState.score,
+          hairpins: scoreState.hairpins,
+        });
+      }
+      ui.update({
+        timeMs: scoreState.timeMs,
+        score: scoreState.score,
+        combo: scoreState.combo,
+        speed: physics.speed,
+      });
+
+      if (post.godRays.enabled || post.bloom.enabled) post.composer.render();
+      else renderer.render(scene, camera);
+
+      // QA state.
+      driftState.position.x = physics.pos.x;
+      driftState.position.y = physics.pos.y;
+      driftState.position.z = physics.pos.z;
+      driftState.heading = physics.heading;
+      driftState.speed = physics.speed;
+      driftState.driftAngle = physics.slip;
+      driftState.drifting = physics.drifting;
+      driftState.score = scoreState.score;
+      driftState.progress = clamp(physics.s / track.length, 0, 1);
+      driftState.timeMs = scoreState.timeMs;
+      driftState.fps = fpsEma;
+
+      if (firstFrame) {
+        firstFrame = false;
+        window.__ready = true;
+      }
+    } catch (err) {
+      console.error('frame error', err);
+    }
+  }
+  requestAnimationFrame(frame);
+}
+
+boot();
