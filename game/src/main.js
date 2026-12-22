@@ -110,6 +110,7 @@ function boot() {
   const smoke = new Smoke(scene);
 
   const carModel = buildCar();
+  carModel.root.rotation.order = 'YXZ'; // yaw then local pitch (slope alignment)
   scene.add(carModel.root);
 
   // Fake contact shadow: radial-gradient blob under the car so it sits on the
@@ -246,7 +247,7 @@ function boot() {
   const _emitVel = new THREE.Vector3();
   const _prevL = { x: 0, y: 0, z: 0 };
   const _prevR = { x: 0, y: 0, z: 0 };
-  let chassisRoll = 0, chassisPitch = 0;
+  let chassisRoll = 0, chassisPitch = 0, slopePitch = 0;
 
   function wheelWorld(side, out) {
     // side: -1 left, +1 right (car-local x); rear axle at local z = -1.25.
@@ -264,6 +265,14 @@ function boot() {
   function updateCarVisuals(dt) {
     carModel.root.position.copy(physics.pos);
     carModel.root.rotation.y = physics.heading;
+
+    // Match the road gradient so wheels stay planted on slopes: a level car
+    // body sinks its rear wheels into the ground on a descent (user report).
+    const fx = Math.sin(physics.heading), fz = Math.cos(physics.heading);
+    const hF = track.terrainHeight(physics.pos.x + fx * 1.25, physics.pos.z + fz * 1.25);
+    const hB = track.terrainHeight(physics.pos.x - fx * 1.25, physics.pos.z - fz * 1.25);
+    slopePitch = damp(slopePitch, Math.atan2(hB - hF, 2.5), 8, dt);
+    carModel.root.rotation.x = slopePitch;
 
     // Body roll/pitch/steer amplitudes tuned to read clearly from the chase cam.
     const rollTarget = -physics.steer * Math.min(1, physics.speed / 16) * 0.16;
