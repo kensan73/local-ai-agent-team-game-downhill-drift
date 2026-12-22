@@ -13,6 +13,21 @@ are in `prompts/`). The model wrote all of the game code.
 | QA | `game/qa/qa-check.mjs` — headless Firefox over WebDriver: autopilot, drift, fps gate, finish flow |
 | Run | 5 rounds + post-experiment fixes on `perf-one` (adaptive fps ladder, slope-aligned wheel plant) |
 
+## The five rounds
+
+All five rounds on 2026-12-21, one stacked branch each, model = Swift Qwen4-35B-A3B on the local Basalt server:
+
+| Round | Branch | Wall time | Model steps | Tool calls | Prompt tokens | Output tokens | Landed |
+|---|---|---|---|---|---|---|---|
+| 1 | `round-one` | **1h 53m** | 271 | 305 | 14.1M | 326K | Full game: track, drift physics, guide line, HUD, QA harness |
+| 2 | `round-2` | 1h 10m | 162 | 184 | 8.4M | 137K | Shadows, smoke/skids, guardrails, car trim |
+| 3 | `round-3` | 37m | 52 | 71 | 2.7M | 37K | Smoke toned down, contact shadows, apex-tracing line |
+| 4 | `round-4` | 1h 00m | 101 | 114 | 5.1M | 62K | Coloured line tiers, valley haze, road albedo, tyre fixes |
+| 5 | `round-five` | 1h 10m | 111 | 150 | 5.4M | 99K | Finish gate + results flow, rail collision, polish |
+| — | **total** | **6h 10m** | 697 | 824 | 35.6M | 661K | QA PASS, 60 fps, 0 page errors |
+
+Plus `perf-one` after the run: adaptive fps ladder + slope-aligned wheel plant from real-play feedback.
+
 ## The game
 
 Mountain Drift: a downhill touge descent with arcade ski-style drift physics, a visible racing guide line
