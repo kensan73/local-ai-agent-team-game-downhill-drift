@@ -46,7 +46,10 @@ export function buildSky(scene, renderer) {
   // matching the Sky shader horizon): fully fogged distant geometry (ridge
   // bands, terrain far dissolve, floor haze bake) then meets the sky with no
   // tonal step, which is what left a hard straight edge on the valley horizon.
-  const HAZE = new THREE.Color().setRGB(1.32, 1.29, 1.22);
+  // Near-neutral cool tone: the Sky shader's horizon is a pale blue-white, so
+  // a warm beige haze met it as a visible tonal seam wherever the band or the
+  // terrain's far dissolve touched the sky (r5 QA slab contrast).
+  const HAZE = new THREE.Color().setRGB(1.30, 1.32, 1.36);
   scene.fog.color.copy(HAZE);
   // Materials compiled before this line (scenery builds first) baked their
   // programs without the FOG chunk, so fog density changes never reach them.
@@ -88,21 +91,24 @@ export function buildSky(scene, renderer) {
   // every hard geometric horizon (terrain rim silhouette, ridge cut edges,
   // valley-floor boundary) and fades out upward, so no straight mesh edge
   // can silhouette against the sky from any camera.
-  const hazeGeo = new THREE.CylinderGeometry(1500, 1500, 1200, 64, 10, true);
+  // Radius 3000 and a tall span: the terrain grid reaches ~1 km past the
+  // course bbox, so its rim silhouette (seen as a straight fog-coloured
+  // seam) can sit 1.5-2.5 km from the camera and ABOVE the old 1500 m band
+  // radius - the band then rendered behind the seam and the seam stayed
+  // visible (r5 QA white slab). The opaque zone now spans -4..+14 deg as
+  // seen from a ~300 m camera, i.e. across the whole seam elevation, with
+  // long gradients at both ends so nothing silhouettes.
+  const HAZE_R = 3000;
+  const HAZE_Y = 996;  // cylinder centre: geometry spans y -129..2121
+  const hazeGeo = new THREE.CylinderGeometry(HAZE_R, HAZE_R, 2250, 64, 32, true);
   {
     const hp = hazeGeo.attributes.position;
     const hc = new Float32Array(hp.count * 4);
     for (let i = 0; i < hp.count; i++) {
       const ly = hp.getY(i);
-      const yw = ly + 520;  // world Y of the vertex (mesh at y 520)
-      // Camera ~300 m up, band at r 1500 (in front of every ridge band).
-      // Alpha 1 across the horizon +/- a few deg so the ridge bodies and the
-      // ground/sky boundary are painted in the sky-horizon tone (the fog-beige
-      // ridge fill was the hard straight slab edge); fades to 0 by -8 deg onto
-      // the partially-hazed floor and by +18 deg into the sky glow, so both
-      // ends blend as gradients and never silhouette.
-      const a = yw < 90 ? 0 : yw < 190 ? (yw - 90) / 100
-              : yw < 500 ? 1 : yw < 800 ? 1 - (yw - 500) / 300 : 0;
+      const yw = ly + HAZE_Y;  // world Y of the vertex (mesh at y HAZE_Y)
+      const a = Math.max(0, yw < -129 ? 0 : yw < 50 ? (yw + 129) / 179
+              : yw < 1000 ? 1 : 1 - (yw - 1000) / 1100);
       hc[i * 4] = 1; hc[i * 4 + 1] = 1; hc[i * 4 + 2] = 1; hc[i * 4 + 3] = a;
     }
     hazeGeo.setAttribute('color', new THREE.BufferAttribute(hc, 4));
@@ -115,13 +121,53 @@ export function buildSky(scene, renderer) {
     color: hazeCol, vertexColors: true, transparent: true,
     depthWrite: false, side: THREE.BackSide, fog: false,
   }));
-  hazeBand.position.y = 520;  // spans y -80..1120: below the valley floor line up to ~12 deg
+  hazeBand.position.y = HAZE_Y;  // spans y -129..2121
   hazeBand.frustumCulled = false;
   hazeBand.renderOrder = 2;
   hazeBand.name = 'hazeBand';
   scene.add(hazeBand);
 
-  return { sky, sun, sunDir, hemi };
+  // Sun disc structure: the Sky addon's disc is a featureless clipped white
+  // blob. Add an additive warm glow plus a soft-edged normal-blended core
+  // along sunDir (inside camera far 9000; the Sky shader writes depth 1 via
+  // pos.xyww, so sprites nearer than that draw over it). Kept modest so the
+  // bloom pass picks up a gentle halo instead of a blowout.
+  const radialTex = (stops) => {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 128;
+    const g = cv.getContext('2d');
+    const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    for (const [t, c] of stops) grad.addColorStop(t, c);
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 128, 128);
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  };
+  const sunGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: radialTex([
+      [0, 'rgba(255,224,178,0.85)'], [0.3, 'rgba(255,204,150,0.38)'],
+      [0.65, 'rgba(255,182,122,0.12)'], [1, 'rgba(255,170,110,0)'],
+    ]),
+    blending: THREE.AdditiveBlending, depthWrite: false, fog: false, transparent: true,
+  }));
+  sunGlow.position.copy(sunDir).multiplyScalar(4000);
+  sunGlow.scale.setScalar(400);
+  sunGlow.renderOrder = 1;
+  scene.add(sunGlow);
+  const sunCore = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: radialTex([
+      [0, 'rgba(255,246,226,0.95)'], [0.5, 'rgba(255,236,202,0.75)'],
+      [0.78, 'rgba(255,218,168,0.28)'], [1, 'rgba(255,208,158,0)'],
+    ]),
+    depthWrite: false, fog: false, transparent: true,
+  }));
+  sunCore.position.copy(sunDir).multiplyScalar(3980);
+  sunCore.scale.setScalar(95);
+  sunCore.renderOrder = 2;
+  scene.add(sunCore);
+
+  return { sky, sun, sunDir, hemi, hazeBand, hazeY: HAZE_Y };
 }
 
 // Keep the shadow frustum centred on the player.

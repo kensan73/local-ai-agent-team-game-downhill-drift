@@ -14,7 +14,7 @@ const G = 9.8;
 // throttle should build quickly. Kept local so drift stability constants
 // in CONFIG stay untouched; verified against the QA handbrake test.
 const FEEL = {
-  steerDamp: 24,   // steering response rate (r4: ~95% lock in 0.13 s — instant-feeling with a short ramp)
+  steerDamp: 31,   // steering response rate (r5: ~95% lock in 0.10 s — near-instant with a short ramp)
   engineMul: 1.25, // throttle builds faster at low/mid speed
   yawMul: 1.1,     // crisper turn-in
   hbKickMul: 1.5, // handbrake breaks traction harder (QA needs >= 20° slip)
@@ -143,7 +143,10 @@ export class CarPhysics {
     // --- collisions: guardrail / hillside clamp ---
     const side = track.hillSide[i];
     const sd = this.d * side; // + hill, - cliff
-    const railLimit = -(half + 1.0);
+    // Cliff-side limit coupled to road.js railOff = half + 1.15: clamp centre
+    // at -(half + 0.15) so the body edge (half-width ~0.89) reaches
+    // -(half + 1.04) and stops just short of the rail instead of through it.
+    const railLimit = -(half + 0.15);
     const hillLimit = half + 4.2;
     if (sd < railLimit) this._clampLateral(i, sd, railLimit);
     else if (sd > hillLimit) this._clampLateral(i, sd, hillLimit);

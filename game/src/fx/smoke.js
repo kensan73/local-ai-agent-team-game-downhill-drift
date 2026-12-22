@@ -21,7 +21,7 @@ export class Smoke {
     geo.setAttribute('aSeed', new THREE.BufferAttribute(this.seeds, 1).setUsage(THREE.DynamicDrawUsage));
 
     const mat = new THREE.ShaderMaterial({
-      uniforms: { uLife: { value: 0.75 } },
+      uniforms: { uLife: { value: 0.65 } },
       vertexShader: /* glsl */ `
         attribute float aAge;
         attribute float aSize;
@@ -36,7 +36,7 @@ export class Smoke {
           // Per-point seed keeps overlapping sprites from chaining into a band.
           // Small, slow growth: puffs stay compact so the car stays readable.
           float grow = aSize * (0.7 + 0.6 * aSeed) * (0.7 + vLife * 1.1);
-          gl_PointSize = min(grow * 220.0 / max(1.0, -mv.z), 85.0);
+          gl_PointSize = min(grow * 520.0 / max(1.0, -mv.z), 160.0);
           gl_Position = projectionMatrix * mv;
         }
       `,
@@ -48,9 +48,9 @@ export class Smoke {
           float r = length(d) * 2.0;
           // Soft radial falloff (quadratic): no hard edges, wispy centre.
           float soft = max(0.0, 1.0 - r * r);
-          float a = soft * soft * pow(1.0 - vLife, 1.6) * 0.24 * (0.7 + 0.6 * vSeed);
+          float a = soft * soft * pow(1.0 - vLife, 1.6) * 0.42 * (0.7 + 0.6 * vSeed);
           if (a < 0.008) discard;
-          gl_FragColor = vec4(vec3(0.80, 0.78, 0.76), a);
+          gl_FragColor = vec4(vec3(0.88, 0.86, 0.83), a);
         }
       `,
       transparent: true,
@@ -88,10 +88,11 @@ export class Smoke {
     this.sizes[i] = (0.55 + Math.random() * 0.35) * (0.7 + strength * 0.5);
   }
 
-  update(dt, active, emitPos, emitVel, strength) {
+  update(dt, active, emitPos, emitVel, strength, emitPos2) {
     if (active && emitPos) {
-      // Sparse emission: a few thin puffs, never a wall of smoke over the car.
-      this._emitAcc += dt * (9 + strength * 12);
+      // Bursted emission at a readable rate: discrete puffs, never a wall of
+      // smoke over the car.
+      this._emitAcc += dt * (18 + strength * 26);
       // Bursted emission: puffs arrive in clusters separated by gaps so the
       // trail reads as discrete puffs, not a continuous ribbon along the path.
       this._burst += dt;
@@ -99,10 +100,13 @@ export class Smoke {
       if (on) {
         while (this._emitAcc >= 1) {
           this._emitAcc -= 1;
-          this.emit(emitPos.x, emitPos.y, emitPos.z, emitVel.x, emitVel.y, emitVel.z, strength);
+          // Seed per rear wheel (wider plume): pick one of the two contact
+          // patches at random when a second emitter is supplied.
+          const p = (emitPos2 && Math.random() < 0.5) ? emitPos2 : emitPos;
+          this.emit(p.x, p.y, p.z, emitVel.x, emitVel.y, emitVel.z, strength);
         }
-      } else if (this._emitAcc > 3) {
-        this._emitAcc = 3; // do not bank credits for a big burst later
+      } else if (this._emitAcc > 5) {
+        this._emitAcc = 5; // do not bank credits for a big burst later
       }
     } else {
       this._emitAcc = 0;

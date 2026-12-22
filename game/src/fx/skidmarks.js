@@ -33,15 +33,17 @@ export class SkidMarks {
     geo.setIndex(new THREE.BufferAttribute(this.indices, 1));
 
     const mat = new THREE.ShaderMaterial({
-      uniforms: { uFade: { value: 6.0 } },
+      uniforms: { uFade: { value: 5.0 } },
       vertexShader: /* glsl */ `
         attribute float aAge;
         attribute float aSide;
         varying float vAge;
         varying float vSide;
+        varying vec3 vWp;
         void main() {
           vAge = aAge;
           vSide = aSide;
+          vWp = position; // mesh sits at the origin: positions are world-space
           gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
         }
       `,
@@ -49,14 +51,29 @@ export class SkidMarks {
         uniform float uFade;
         varying float vAge;
         varying float vSide;
+        varying vec3 vWp;
+        float hash21(vec2 p) {
+          p = fract(p * vec2(123.34, 456.21));
+          p += dot(p, p + 45.32);
+          return fract(p.x * p.y);
+        }
+        float vnoise(vec2 p) {
+          vec2 i = floor(p), f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          float a = hash21(i), b = hash21(i + vec2(1.0, 0.0));
+          float c = hash21(i + vec2(0.0, 1.0)), d = hash21(i + vec2(1.0, 1.0));
+          return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+        }
         void main() {
           float a = 1.0 - smoothstep(0.0, uFade, vAge);
-          // Feather to 0 at the quad rims; lower peak alpha so accumulated
+          // Feather to 0 at the quad rims; moderate peak alpha so accumulated
           // drifts tint the asphalt instead of sooting it near-black.
           float f = 1.0 - vSide * vSide;
-          a *= 0.62 * (0.30 + 0.70 * f);
+          // Along-track world-space streak noise: rubber smear, not solid tape.
+          float streak = 0.70 + 0.30 * vnoise(vWp.xz * 2.1 + vWp.y * 0.37);
+          a *= 0.62 * (0.30 + 0.70 * f) * streak;
           if (a < 0.02) discard;
-          gl_FragColor = vec4(0.04, 0.036, 0.036, a);
+          gl_FragColor = vec4(0.10, 0.09, 0.085, a);
         }
       `,
       transparent: true,
@@ -87,11 +104,15 @@ export class SkidMarks {
       return;
     }
     const dx = now.x - prev.x, dz = now.z - prev.z;
-    if (dx * dx + dz * dz < 0.002) { l.x = now.x; l.y = now.y; l.z = now.z; return; }
+    const d2 = dx * dx + dz * dz;
+    // Teleport/stale-prev guard: a segment longer than ~1.4 m in one frame is
+    // a stale _last across a teleport, not a wheel path — re-seed and skip so
+    // no giant plank quad is ever laid (r5 art-director defect).
+    if (d2 > 2.0 || d2 < 0.002) { l.x = now.x; l.y = now.y; l.z = now.z; return; }
 
-    // Perpendicular for the quad width (~0.26 m tyre track read).
-    const len = Math.hypot(dx, dz) || 1;
-    const px = -dz / len * 0.15, pz = dx / len * 0.15;
+    // Perpendicular for the quad width (~0.36 m twin-track read).
+    const len = Math.sqrt(d2) || 1;
+    const px = -dz / len * 0.21, pz = dx / len * 0.21;
     const q = this.next;
     this.next = (this.next + 1) % MAX;
     const v = q * 4;

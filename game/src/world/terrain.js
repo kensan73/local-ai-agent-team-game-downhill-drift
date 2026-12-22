@@ -65,14 +65,26 @@ export function buildTerrain(track) {
       const near = track.nearest(x, z);
       const ad = Math.abs(near.d);
       const sd = near.d * track.hillSide[near.i];
-      const slope = Math.abs(
-        track.terrainHeight(x + RES, z) - track.terrainHeight(x - RES, z)
-      ) / (2 * RES) + Math.abs(
-        track.terrainHeight(x, z + RES) - track.terrainHeight(x, z - RES)
-      ) / (2 * RES);
+      const gx = (track.terrainHeight(x + RES, z) - track.terrainHeight(x - RES, z)) / (2 * RES);
+      const gz = (track.terrainHeight(x, z + RES) - track.terrainHeight(x, z - RES)) / (2 * RES);
+      const slope = Math.abs(gx) + Math.abs(gz);
 
-      const n1 = fbm2(x * 0.02, z * 0.02, 3);
-      const n2 = valueNoise2(x * 0.11 + 7, z * 0.11 - 3);
+      // Steep-aware noise coordinates: XZ-only noise is constant down a
+      // vertical cliff face, so the baked vertex colours streaked into
+      // vertical wood grain. On steep verts blend the sample coords toward
+      // (height, along-face) - the horizontal face axis is the gradient's
+      // XZ direction - so cliffs get mottled rock instead of corduroy.
+      const steepW = smoothstep(0.5, 1.2, slope);
+      let cx = x, cz = z;
+      if (steepW > 0.001) {
+        const gl = Math.hypot(gx, gz);
+        const along = (x * -gz + z * gx) / (gl > 1e-4 ? gl : 1);
+        cx = x + (h - x) * steepW;
+        cz = z + (along - z) * steepW;
+      }
+
+      const n1 = fbm2(cx * 0.02, cz * 0.02, 3);
+      const n2 = valueNoise2(cx * 0.11 + 7, cz * 0.11 - 3);
 
       if (ad < 6.5) {
         // Grey gravel shoulder, strong noise variation.
@@ -133,7 +145,7 @@ export function buildTerrain(track) {
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uSunDir = { value: sunDir };
     // sky-horizon tone (matches scene.fog.color in sky.js)
-    shader.uniforms.uFog = { value: new THREE.Color().setRGB(1.32, 1.29, 1.22) };
+    shader.uniforms.uFog = { value: new THREE.Color().setRGB(1.30, 1.32, 1.36) };
     shader.vertexShader = 'varying vec3 vWPos;\nvarying vec3 vWNormal;\n' + shader.vertexShader.replace(
       '#include <begin_vertex>',
       `#include <begin_vertex>

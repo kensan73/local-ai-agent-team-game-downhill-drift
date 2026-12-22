@@ -36,6 +36,66 @@ function boot() {
   scene.add(buildTerrain(track));
   const line = computeRacingLine(track);
   scene.add(buildRoad(track, line));
+
+  // ---- Finish gate: posts + crossbeam + FINISH banner (fs = length - 26,
+  // same spot as the checkered plane; physics.finished triggers at s > length-27).
+  {
+    const half = CONFIG.road.halfWidth;
+    const f = { pos: new THREE.Vector3(), tangent: new THREE.Vector3() };
+    track.sample(track.length - 26, f);
+    const gate = new THREE.Group();
+    gate.position.copy(f.pos);
+    gate.rotation.y = Math.atan2(f.tangent.x, f.tangent.z);
+    const postMat = new THREE.MeshStandardMaterial({ color: 0x23272c, roughness: 0.6 });
+    const postGeo = new THREE.BoxGeometry(0.22, 4.4, 0.22);
+    for (const sx of [-1, 1]) {
+      // Lateral +/- (half + 1.35): outside the guardrail (railOff = half + 1.15
+      // in road.js) and outside the cliff-side car body reach (clamp half + 0.15
+      // + 0.89 half-width = half + 1.04), so on the cliff side the car can never
+      // clip a post. The hill-side clamp is wider (half + 4.2 centre), so the car
+      // may visually pass a post there; accepted as cosmetic (posts are thin and
+      // only near the finish line).
+      const p = new THREE.Mesh(postGeo, postMat);
+      p.position.set(sx * (half + 1.35), 2.2, 0);
+      p.castShadow = false;
+      gate.add(p);
+    }
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(half * 2 + 3.0, 0.25, 0.25), postMat);
+    beam.position.y = 4.0;
+    beam.castShadow = false;
+    gate.add(beam);
+    // Banner: generated canvas - checkered border + bold FINISH.
+    const cv = document.createElement('canvas');
+    cv.width = 512; cv.height = 128;
+    const g2 = cv.getContext('2d');
+    g2.fillStyle = '#141414';
+    g2.fillRect(0, 0, 512, 128);
+    const cs = 16;
+    for (let x = 0; x < 512 / cs; x++) {
+      for (let y = 0; y < 128 / cs; y++) {
+        if (x === 0 || y === 0 || x === 512 / cs - 1 || y === 128 / cs - 1) {
+          g2.fillStyle = (x + y) % 2 ? '#eee' : '#111';
+          g2.fillRect(x * cs, y * cs, cs, cs);
+        }
+      }
+    }
+    g2.fillStyle = '#fff';
+    g2.font = 'bold 58px sans-serif';
+    g2.textAlign = 'center';
+    g2.textBaseline = 'middle';
+    g2.fillText('FINISH', 256, 66);
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const banner = new THREE.Mesh(
+      new THREE.PlaneGeometry(half * 2 + 1.0, 1.2),
+      new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide })
+    );
+    banner.position.y = 3.2;
+    banner.rotation.y = Math.PI; // face oncoming drivers (was mirrored from the approach)
+    banner.castShadow = false;
+    gate.add(banner);
+    scene.add(gate);
+  }
   const racingLine = buildRacingLineMesh(track, line);
   scene.add(racingLine);
 
@@ -51,6 +111,32 @@ function boot() {
 
   const carModel = buildCar();
   scene.add(carModel.root);
+
+  // Fake contact shadow: radial-gradient blob under the car so it sits on the
+  // ground in close-ups (real shadow map is soft/offset at this sun angle).
+  const contactShadow = (() => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const g = c.getContext('2d');
+    const grad = g.createRadialGradient(64, 64, 6, 64, 64, 64);
+    grad.addColorStop(0, 'rgba(0,0,0,0.45)');
+    grad.addColorStop(0.7, 'rgba(0,0,0,0.22)');
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 128, 128);
+    const m = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.4, 5.0),
+      new THREE.MeshBasicMaterial({
+        map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false,
+      })
+    );
+    m.rotation.x = -Math.PI / 2;
+    m.position.y = 0.05;
+    m.renderOrder = 2;
+    carModel.root.add(m);
+    return m;
+  })();
+
   const physics = new CarPhysics(track, scenery.obstacles);
   const chase = new ChaseCamera(camera);
   const input = new Input();
@@ -131,7 +217,6 @@ function boot() {
   const _fwd = new THREE.Vector3();
   const _rgt = new THREE.Vector3();
   const _qaT = new THREE.Vector3();
-  const _wp = new THREE.Vector3();
   const _emitVel = new THREE.Vector3();
   const _prevL = { x: 0, y: 0, z: 0 };
   const _prevR = { x: 0, y: 0, z: 0 };
@@ -165,26 +250,25 @@ function boot() {
     const steerAngle = physics.steer * 0.50;
     for (const g of carModel.steerGroups) g.rotation.y = steerAngle;
     for (const w of carModel.wheels) w.rotation.x = physics.wheelSpin;
+
+    // Ease the contact blob when the car hops off the tarmac (no instant snap).
+    const csTarget = physics.offroad ? 0.35 : 1;
+    contactShadow.material.opacity += (csTarget - contactShadow.material.opacity) * Math.min(1, dt * 6);
   }
 
   function updateFx(dt) {
     const driftingHard = physics.drifting || (input.handbrake && physics.speed > 6);
-    if (driftingHard && !physics.offroad) {
+    if (driftingHard) {
       wheelWorld(-1, _prevL);
       wheelWorld(1, _prevR);
       const l = skids.lastPos(0);
       const r = skids.lastPos(1);
       skids.addSegment(0, l, _prevL);
       skids.addSegment(1, r, _prevR);
-      // Smoke from between the rear wheels: midpoint of the two wheel patches.
-      _wp.set(
-        (_prevL.x + _prevR.x) / 2,
-        physics.pos.y,
-        (_prevL.z + _prevR.z) / 2
-      );
       _emitVel.set(physics.vel.x, 0, physics.vel.y);
-      smoke.update(dt, true, _wp, _emitVel,
-        Math.min(1, Math.abs(physics.slip) / 0.5));
+      // Smoke seeded per rear wheel (wider plume) from the two contact patches.
+      smoke.update(dt, true, _prevL, _emitVel,
+        Math.min(1, Math.abs(physics.slip) / 0.5), _prevR);
     } else {
       skids.clearLast();
       smoke.update(dt, false, null, null, 0);
@@ -225,7 +309,7 @@ function boot() {
   const driftState = {
     position: { x: 0, y: 0, z: 0 },
     heading: 0, speed: 0, driftAngle: 0, drifting: false,
-    score: 0, progress: 0, timeMs: 0, fps: 0,
+    score: 0, progress: 0, timeMs: 0, fps: 0, finished: false,
   };
   window.__drift = driftState;
   window.__scene = scene; // QA/debug: scene graph inspection.
@@ -233,6 +317,17 @@ function boot() {
   window.__camera = camera; // QA/debug: camera inspection / close-up framing.
   window.__track = track; // QA/debug: track geometry for teleport-to-corner shots.
   window.__qaTeleport = (s) => { physics.reset(s); skids.clearLast(); chase._init = false; }; // QA: place car at arc-length s; chase snaps instead of lerping from the old spot.
+
+  // QA: drop the car 55 m before the finish at 24 m/s so a run finishes fast.
+  window.__qaFinish = () => {
+    const fs = track.length - 55;
+    physics.reset(fs);
+    const f = { tangent: new THREE.Vector3() };
+    track.sample(fs, f);
+    physics.vel.set(f.tangent.x * 24, f.tangent.z * 24);
+    skids.clearLast();
+    chase._init = false;
+  };
 
   // QA autopilot hook: track length + centerline sampling for test steering.
   const _qaOut = { pos: new THREE.Vector3(), tangent: new THREE.Vector3(), right: new THREE.Vector3() };
@@ -246,6 +341,8 @@ function boot() {
 
   // ---- Main loop ---------------------------------------------------------
   const FIXED = 1 / 120;
+  // Reused after the finish: no per-step allocation for the coasting input.
+  const NO_INPUT = { throttle: false, brake: false, handbrake: false, steerTarget: 0 };
   let acc = 0;
   let last = performance.now();
   let fpsEma = 60;
@@ -264,7 +361,7 @@ function boot() {
       acc += dt;
       let steps = 0;
       while (acc >= FIXED && steps < 8) {
-        physics.step(FIXED, physics.finished ? { throttle: false, brake: false, handbrake: false, steerTarget: 0 } : inp);
+        physics.step(FIXED, physics.finished ? NO_INPUT : inp);
         acc -= FIXED;
         steps++;
       }
@@ -312,6 +409,10 @@ function boot() {
       racingLine.material.uniforms.uCarPos.value.copy(physics.pos);
       scenery.pineSway.value = now / 1000;
       updateSun(skyRig.sun, skyRig.sunDir, physics.pos);
+      // Haze band is camera-centred: it was origin-centred, so once the course
+      // took the car >1 km from the origin its cylinder wall crossed the view
+      // as a hard-edged white/grey slab (r5 QA 04/05/06).
+      skyRig.hazeBand.position.set(physics.pos.x, skyRig.hazeY, physics.pos.z);
       // God rays: occluded when a ridge blocks the sun ray from the car.
       let sunVisible = true;
       {
@@ -354,6 +455,7 @@ function boot() {
       driftState.progress = clamp(physics.s / track.length, 0, 1);
       driftState.timeMs = scoreState.timeMs;
       driftState.fps = fpsEma;
+      driftState.finished = physics.finished;
 
       if (firstFrame) {
         firstFrame = false;

@@ -97,9 +97,17 @@ export function buildRoad(track, line) {
           '#include <color_fragment>',
           `#include <color_fragment>
           float grain = vnoise(vWPos.xz * 6.0);
+          // Fine aggregate octave, distance-faded so it adds texture up close
+          // without shimmering at range (r5: road read as a flat grey sheet).
+          float grain2 = vnoise(vWPos.xz * 26.0);
+          // Close-range only: at 26x frequency the derivative-based terms
+          // sparkle across the whole road under the low sun if they reach
+          // beyond a few tens of metres (r5 QA speckle regression).
+          float nearFade = 1.0 - smoothstep(10.0, 42.0, length(vWPos - cameraPosition));
           float patchN = fbm(vWPos.xz * 0.045);
           vec3 asphalt = mix(vec3(0.130, 0.135, 0.145), vec3(0.175, 0.178, 0.190), patchN);
           asphalt *= 0.88 + 0.26 * grain;
+          asphalt *= 1.0 + (grain2 - 0.5) * 0.12 * nearFade;
           float tarN = vnoise(vWPos.xz * 0.17 + fbm(vWPos.xz * 0.05) * 1.6);
           float tar = smoothstep(0.05, 0.0, abs(tarN - 0.5));
           asphalt = mix(asphalt, vec3(0.050), tar * 0.55);
@@ -114,12 +122,25 @@ export function buildRoad(track, line) {
           col *= 1.0 - groove * 0.32;
           // Warm sun-bleached patches breaking up the grey.
           col = mix(col, vec3(0.12, 0.10, 0.08), smoothstep(0.4, 0.9, fbm(vWPos.xz * 0.02)) * 0.35);
+          // Shoulder grime: the ribbon edges collect dirt, grounding the road.
+          col *= 1.0 - smoothstep(uHalf - 1.1, uHalf - 0.15, abs(vLat)) * 0.22;
           diffuseColor.rgb = col;`
         )
         .replace(
           '#include <roughnessmap_fragment>',
           `#include <roughnessmap_fragment>
-          roughnessFactor *= (0.75 + 0.35 * grain) * (1.0 - groove * 0.4);`
+          roughnessFactor *= (0.75 + 0.35 * grain) * (1.0 - groove * 0.4)
+            * (1.0 + (grain2 - 0.5) * 0.15 * nearFade);`
+        )
+        .replace(
+          '#include <normal_fragment_begin>',
+          `#include <normal_fragment_begin>
+          // Fine aggregate normal break-up: screen-space gradients of the
+          // high-freq grain tilt the normal so the low sun sparkles off the
+          // surface instead of a flat sheet (r5 road micro-detail).
+          // View-space axes (normal is view-space after normal_fragment_begin):
+          // screen-x/y gradients belong in .x/.y, not in view-Z.
+          normal = normalize(normal + vec3(dFdx(grain2), dFdy(grain2), 0.0) * (0.35 * nearFade));`
         );
   };
   mat.customProgramCacheKey = () => 'road';

@@ -8,6 +8,9 @@
 //        [--closeups]  additionally saves 07-closeup-wheels / 08-closeup-front /
 //        09-corner-line via the window.__qaCam override hook (additive; the
 //        default sequence and assertions are unchanged).
+//        [--finish]    additionally runs the endgame flow via window.__qaFinish:
+//        coast through the finish line, assert the results overlay (time/score/
+//        hairpins), then R must restart cleanly (10-finish / 11-restart shots).
 
 import fs from 'fs';
 import path from 'path';
@@ -20,6 +23,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
 const label = args.find((a) => !a.startsWith('--')) || 'run';
 const closeups = args.includes('--closeups');
+const finishMode = args.includes('--finish');
 const serveArg = args.find((a) => a.startsWith('--serve='));
 const SERVE = (serveArg ? serveArg.slice(8) : 'http://127.0.0.1:8000/').replace(/\/$/, '');
 
@@ -199,6 +203,59 @@ async function main() {
         results.push(['closeups', 'no hairpin found']);
       }
       await evaluate(sessionId, 'window.__qaCam = null; return true');
+    }
+
+    // 9. Optional endgame flow (--finish): teleport near the line via the
+    //    __qaFinish hook, coast through, assert the results overlay shows
+    //    time/score/hairpins, then R must restart cleanly.
+    if (finishMode) {
+      await auto(false);
+      const hasHook = await evaluate(sessionId, 'return typeof window.__qaFinish === "function"');
+      if (!hasHook) {
+        results.push(['finish flow', 'FAIL: window.__qaFinish hook missing']);
+        exitCode = 1;
+      } else {
+        await evaluate(sessionId, 'return window.__qaFinish()');
+        let overlay = false;
+        for (let i = 0; i < 24; i++) {
+          await sleep(500);
+          overlay = await evaluate(sessionId,
+            `return !!(document.getElementById('results') && !document.getElementById('results').classList.contains('hidden'))`);
+          if (overlay) break;
+        }
+        const tx = JSON.parse(await evaluate(sessionId, `
+          return JSON.stringify({
+            time: document.getElementById('res-time').textContent,
+            score: document.getElementById('res-score').textContent,
+            hairpins: document.getElementById('res-hairpins').textContent,
+          });
+        `));
+        // Labels alone are not enough: showResults always writes them, so a
+        // zeroed/stale stats overlay would false-PASS. Require real values.
+        const drift = JSON.parse(await evaluate(sessionId,
+          'return JSON.stringify({ timeMs: window.__drift.timeMs, progress: window.__drift.progress })'));
+        const statsOk = /Time/.test(tx.time) && /score/i.test(tx.score) && /hairpin/i.test(tx.hairpins)
+          && tx.time !== 'Time  0:00.0' && drift.timeMs > 1000 && drift.progress > 0.9;
+        await shot('10-finish.png');
+        results.push(['finish overlay',
+          overlay && statsOk
+            ? `PASS ${tx.time} | ${tx.score} | ${tx.hairpins}`
+            : `FAIL overlay=${overlay} stats=${JSON.stringify(tx)}`]);
+        if (!(overlay && statsOk)) exitCode = 1;
+
+        await hold('KeyR', 120);
+        await sleep(900);
+        const after = await state();
+        const hidden = await evaluate(sessionId,
+          `return document.getElementById('results').classList.contains('hidden')`);
+        const restartOk = hidden && after.progress < 0.05 && after.speed < 3;
+        await shot('11-restart.png');
+        results.push(['restart (R)',
+          restartOk
+            ? `PASS progress ${after.progress.toFixed(3)} speed ${(after.speed * 3.6).toFixed(0)} km/h`
+            : `FAIL hidden=${hidden} progress ${after.progress.toFixed(3)} speed ${(after.speed * 3.6).toFixed(0)} km/h`]);
+        if (!restartOk) exitCode = 1;
+      }
     }
 
     // Error capture from the trap page.

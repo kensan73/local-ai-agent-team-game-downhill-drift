@@ -46,13 +46,19 @@ export class UI {
         text-shadow: 0 1px 6px #000; font-variant-numeric: tabular-nums; }
       #combo { font-size: 16px; font-weight: 700; color: #ff9d3c;
         text-shadow: 0 1px 4px #000; }
+      #score.pop { animation: scorePop 0.3s ease-out; }
+      @keyframes scorePop {
+        0% { transform: scale(1); }
+        35% { transform: scale(1.22); }
+        100% { transform: scale(1); }
+      }
       #speed-box { position: absolute; right: 26px; bottom: 22px;
         text-shadow: 0 1px 5px #000; font-variant-numeric: tabular-nums; }
       #speed { font-size: 42px; font-weight: 800; }
       #unit { font-size: 15px; opacity: 0.8; }
       #help { position: absolute; left: 18px; bottom: 18px; font-size: 13px;
         line-height: 1.5; background: rgba(0,0,0,0.45); padding: 10px 14px;
-        border-radius: 8px; }
+        border-radius: 8px; transition: opacity 0.6s; }
       #help .dim { opacity: 0.75; }
       #toast { position: absolute; top: 26%; left: 50%; transform: translateX(-50%);
         font-size: 30px; font-weight: 800; color: #7cf58a;
@@ -80,11 +86,13 @@ export class UI {
     this.elResHairpins = this.root.querySelector('#res-hairpins');
     this.helpVisible = true;
     this._toastTimer = 0;
+    this._lastCombo = 1;
   }
 
   toggleHelp() {
     this.helpVisible = !this.helpVisible;
     this.elHelp.style.display = this.helpVisible ? '' : 'none';
+    this.elHelp.style.opacity = this.helpVisible ? '' : '0';
   }
 
   toast(text, ms = 1200) {
@@ -102,8 +110,20 @@ export class UI {
   }
 
   update(state) {
+    // Auto-fade the help panel after 8 s of driving (H toggles it back).
+    if (state.timeMs > 8000 && this.helpVisible) {
+      this.helpVisible = false;
+      this.elHelp.style.opacity = '0';
+    }
     this.elTime.textContent = this.fmtTime(state.timeMs);
     this.elScore.textContent = Math.floor(state.score).toLocaleString('en-US');
+    // Scale-pop the score when the combo increments.
+    if (state.combo > this._lastCombo) {
+      this.elScore.classList.remove('pop');
+      void this.elScore.offsetWidth; // restart the animation
+      this.elScore.classList.add('pop');
+    }
+    this._lastCombo = state.combo;
     this.elCombo.textContent = state.combo > 1 ? `x${state.combo}` : '';
     this.elSpeed.textContent = Math.round(state.speed * 3.6);
   }
@@ -117,5 +137,10 @@ export class UI {
 
   hideResults() {
     this.elResults.classList.add('hidden');
+    // Bring the help panel back for the next run (timeMs restarts at 0, so the
+    // auto-fade would otherwise never re-arm).
+    this.helpVisible = true;
+    this.elHelp.style.display = '';
+    this.elHelp.style.opacity = '';
   }
 }

@@ -122,9 +122,12 @@ function scatter(track, count, geo, mat, opts, rng, obstacleEntries, kind) {
     mesh.setMatrixAt(placed, m4);
     // setHSL works in the linear working space by default, which blows bright
     // light values out to paper-white; interpret the HSL triplet as sRGB.
+    // A small share of instances get an olive/autumn hue so the valley is not
+    // one spray-painted green (r5 art direction).
+    const autumn = opts.autumnChance && rng() < opts.autumnChance;
     col.setHSL(
-      opts.hue + (rng() - 0.5) * opts.hueVar,
-      opts.sat + (rng() - 0.5) * 0.08,
+      autumn ? 0.13 + rng() * 0.03 : opts.hue + (rng() - 0.5) * opts.hueVar,
+      (autumn ? 0.34 : opts.sat) + (rng() - 0.5) * 0.12,
       opts.light + (rng() - 0.5) * opts.lightVar,
       THREE.SRGBColorSpace
     );
@@ -157,7 +160,7 @@ export function buildScenery(track, quality) {
   // mid-distance foliage used to stay saturated over hazy ground. Mix the
   // composited colour to the sky-horizon haze (linear, pre-tonemap = same
   // ACES path as the terrain/haze band; values match sky.js HAZE).
-  const hazeCol = new THREE.Color().setRGB(1.32, 1.29, 1.22);
+  const hazeCol = new THREE.Color().setRGB(1.30, 1.32, 1.36);
   function applyAerialHaze(mat, key) {
     const prev = mat.onBeforeCompile;
     mat.onBeforeCompile = (shader) => {
@@ -208,14 +211,16 @@ export function buildScenery(track, quality) {
 
   const trees = scatter(track, quality.trees, pineGeometry(), pineMat, {
     minRoadDist: 9.5, maxSlope: 1.1, clusterMin: 0.33,
-    scaleMin: 0.7, scaleMax: 1.45, hue: 0.30, hueVar: 0.10, sat: 0.28, light: 0.72, lightVar: 0.22,
+    scaleMin: 0.7, scaleMax: 1.45, hue: 0.30, hueVar: 0.20, sat: 0.28, light: 0.72, lightVar: 0.22,
+    autumnChance: 0.15,
     tilt: 0.14, aspect: 0.28,
     collision: 0.75,
   }, rng, obstacleEntries, 'trees');
 
   const shrubs = scatter(track, quality.shrubs, shrubGeometry(), shrubMat, {
     minRoadDist: 6.5, maxSlope: 1.5, clusterMin: 0.36,
-    scaleMin: 0.5, scaleMax: 1.8, hue: 0.24, hueVar: 0.12, sat: 0.25, light: 0.7, lightVar: 0.22,
+    scaleMin: 0.5, scaleMax: 1.8, hue: 0.24, hueVar: 0.22, sat: 0.25, light: 0.7, lightVar: 0.22,
+    autumnChance: 0.12,
     tilt: 0.16, aspect: 0.35,
   }, rng, null, null);
 
@@ -317,7 +322,7 @@ export function buildScenery(track, quality) {
     const fp = floorGeo.attributes.position;
     const fc = new Float32Array(fp.count * 3);
     const cFloor = new THREE.Color(0x59604e);
-    const cHaze = new THREE.Color().setRGB(1.32, 1.29, 1.22); // sky-horizon tone
+    const cHaze = new THREE.Color().setRGB(1.30, 1.32, 1.36); // sky-horizon tone
     const tc = new THREE.Color();
     for (let i = 0; i < fp.count; i++) {
       // Plane local x/y map to world x/z after the -90deg X rotation; local z

@@ -14,7 +14,7 @@ const GodRaysShader = {
   uniforms: {
     tDiffuse: { value: null },
     uSunPos: { value: new THREE.Vector2(0.5, 0.5) },
-    uStrength: { value: 0.3 },
+    uStrength: { value: 0.16 },
     uVisible: { value: 0 },
   },
   vertexShader: /* glsl */ `
@@ -45,11 +45,13 @@ const GodRaysShader = {
           uv += stepv;
           vec3 s = texture2D(tDiffuse, clamp(uv, 0.0, 1.0)).rgb;
           float l = dot(s, vec3(0.2126, 0.7152, 0.0722));
-          // Only the sun disc and near-sky should feed the shafts; normalise
-          // each tap to chromaticity so raw HDR luma cannot blow the frame out.
-          float m = smoothstep(24.0, 70.0, l);
+          // Only the sun disc itself should feed the shafts; a lower threshold
+          // picked up bright haze/sky and smeared discrete warm wedges over
+          // dark asphalt (r5 QA). Normalise each tap to chromaticity so raw
+          // HDR luma cannot blow the frame out.
+          float m = smoothstep(60.0, 160.0, l);
           rays += (s / max(l, 1.0)) * m * decay;
-          decay *= 0.93;
+          decay *= 0.90;
         }
         rays *= uStrength * uVisible / float(N);
         rays *= vec3(1.0, 0.92, 0.78);      // warm ray tint
@@ -77,7 +79,7 @@ export function buildPost(renderer, scene, camera) {
 
   const bloom = new UnrealBloomPass(
     new THREE.Vector2(Math.max(1, size.x / 2), Math.max(1, size.y / 2)),
-    0.18, 0.25, 3.5
+    0.26, 0.35, 2.4
   );
   composer.addPass(bloom);
 
