@@ -14,7 +14,7 @@ const G = 9.8;
 // throttle should build quickly. Kept local so drift stability constants
 // in CONFIG stay untouched; verified against the QA handbrake test.
 const FEEL = {
-  steerDamp: 20,   // steering response rate (was 9 — too laggy)
+  steerDamp: 24,   // steering response rate (r4: ~95% lock in 0.13 s — instant-feeling with a short ramp)
   engineMul: 1.25, // throttle builds faster at low/mid speed
   yawMul: 1.1,     // crisper turn-in
   hbKickMul: 1.5, // handbrake breaks traction harder (QA needs >= 20° slip)

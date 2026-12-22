@@ -70,11 +70,10 @@ const wheelMats = {
   // the tread so the tyre silhouette reads against the dark road. Sheen adds
   // a grazing-angle rim light so the tyre edge pops from any distance.
   tyre: new THREE.MeshPhysicalMaterial({
-    color: 0x43474d, roughness: 0.7, flatShading: true,
-    sheen: 0.7, sheenColor: new THREE.Color(0x9aa7b8), sheenRoughness: 0.55,
-    // Faint emissive floor: keeps the tyre mass readable when the chase cam
-    // sees the shaded rear face (low sun leaves tyres in shadow from behind).
-    emissive: 0x171b22, emissiveIntensity: 1.0,
+    // Dark rubber: the bright sidewall ring + rim carry the wheel silhouette,
+    // so the tyre mass itself should read black, not washed-out grey.
+    color: 0x17191d, roughness: 0.72, flatShading: true,
+    sheen: 0.2, sheenColor: new THREE.Color(0x4a5563), sheenRoughness: 0.6,
   }),
   rim: new THREE.MeshStandardMaterial({ color: 0xdadde1, metalness: 0.95, roughness: 0.22 }),
   rimDark: new THREE.MeshStandardMaterial({ color: 0x5a5f66, metalness: 0.8, roughness: 0.45 }),
@@ -190,12 +189,14 @@ export function buildCar() {
   bonnet.rotation.x = -0.045;
   chassis.add(bonnet);
 
-  // Bumpers: chunky black slabs that stand proud of the body/cladding line.
-  const bumpF = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.26, 0.18), trimMat);
-  bumpF.position.set(0, 0.47, 2.18);
+  // Bumpers: narrower slabs tucked up under the body overhang (body rear edge
+  // z -2.18 @ y 0.58, sill -2.10 @ y 0.45) so they never read as a dark box
+  // sticking out behind the silhouette.
+  const bumpF = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.22, 0.14), trimMat);
+  bumpF.position.set(0, 0.42, 2.11);
   chassis.add(bumpF);
-  const bumpR = new THREE.Mesh(new THREE.BoxGeometry(1.70, 0.26, 0.18), trimMat);
-  bumpR.position.set(0, 0.49, -2.18);
+  const bumpR = new THREE.Mesh(new THREE.BoxGeometry(1.50, 0.22, 0.14), trimMat);
+  bumpR.position.set(0, 0.40, -2.10);
   chassis.add(bumpR);
 
   // Head / tail lights.

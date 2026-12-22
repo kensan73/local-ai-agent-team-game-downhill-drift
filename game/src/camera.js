@@ -34,7 +34,7 @@ export class ChaseCamera {
       this.dir.lerp(this._target, 1 - Math.exp(-(4.5 + driftAmt * 7) * dt)).normalize();
     }
 
-    const back = C.dist + speed * 0.06 - driftAmt * 1.1;
+    const back = C.dist + speed * 0.06 - driftAmt * 1.4;
     this._desired.set(
       car.pos.x - this.dir.x * back,
       car.pos.y + C.height + speed * 0.012,
@@ -43,7 +43,7 @@ export class ChaseCamera {
     if (this.camPos.lengthSq() === 0) {
       this.camPos.copy(this._desired);
     } else {
-      const pd = C.posDamp + driftAmt * 6;
+      const pd = C.posDamp + driftAmt * 9;
       this.camPos.x = damp(this.camPos.x, this._desired.x, pd, dt);
       this.camPos.y = damp(this.camPos.y, this._desired.y, pd * 1.5, dt);
       this.camPos.z = damp(this.camPos.z, this._desired.z, pd, dt);
@@ -58,9 +58,9 @@ export class ChaseCamera {
     this.camera.lookAt(this._look);
 
     // FOV kick with speed (snappier) plus a small drift bonus.
-    const fov = C.fovBase + Math.min(C.fovSpeedAdd, speed * 0.6) + driftAmt * 3;
+    const fov = C.fovBase + Math.min(C.fovSpeedAdd, speed * 0.7) + driftAmt * 3;
     if (Math.abs(this.camera.fov - fov) > 0.05) {
-      this.camera.fov = damp(this.camera.fov, fov, 9, dt);
+      this.camera.fov = damp(this.camera.fov, fov, 12, dt);
       this.camera.updateProjectionMatrix();
     }
   }

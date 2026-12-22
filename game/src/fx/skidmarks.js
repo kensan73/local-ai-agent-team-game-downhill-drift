@@ -18,29 +18,45 @@ export class SkidMarks {
       idx[o + 3] = v; idx[o + 4] = v + 2; idx[o + 5] = v + 3;
     }
     this.ages.fill(1e9);
+    // Cross-width coordinate per vertex (+1/-1 at the quad rims) so the
+    // fragment can feather the alpha to 0 at the edges — no hard polygon rims.
+    const sides = new Float32Array(MAX * 4);
+    for (let q = 0; q < MAX; q++) {
+      const v = q * 4;
+      sides[v] = 1; sides[v + 1] = -1; sides[v + 2] = -1; sides[v + 3] = 1;
+    }
 
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(this.positions, 3).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute('aAge', new THREE.BufferAttribute(this.ages, 1).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute('aSide', new THREE.BufferAttribute(sides, 1));
     geo.setIndex(new THREE.BufferAttribute(this.indices, 1));
 
     const mat = new THREE.ShaderMaterial({
-      uniforms: { uFade: { value: 8.0 } },
+      uniforms: { uFade: { value: 6.0 } },
       vertexShader: /* glsl */ `
         attribute float aAge;
+        attribute float aSide;
         varying float vAge;
+        varying float vSide;
         void main() {
           vAge = aAge;
+          vSide = aSide;
           gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
         }
       `,
       fragmentShader: /* glsl */ `
         uniform float uFade;
         varying float vAge;
+        varying float vSide;
         void main() {
           float a = 1.0 - smoothstep(0.0, uFade, vAge);
+          // Feather to 0 at the quad rims; lower peak alpha so accumulated
+          // drifts tint the asphalt instead of sooting it near-black.
+          float f = 1.0 - vSide * vSide;
+          a *= 0.62 * (0.30 + 0.70 * f);
           if (a < 0.02) discard;
-          gl_FragColor = vec4(0.04, 0.036, 0.036, a * 0.9);
+          gl_FragColor = vec4(0.04, 0.036, 0.036, a);
         }
       `,
       transparent: true,

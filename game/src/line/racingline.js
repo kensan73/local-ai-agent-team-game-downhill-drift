@@ -1,9 +1,14 @@
 // Ideal racing line: outside-inside-outside lateral offsets per centreline
 // sample (apex cut normalised per corner, so hairpins AND gentle arcs both
-// get a full cut), plus a colour phase attribute (blue approach / red apex /
-// green exit) derived from local curvature extrema so EVERY corner gets the
-// full colour gradient. The ribbon mesh is a thin additive glow guide: half
-// the old width, feathered edges, faded at both ends, drawn in one call.
+// get a full cut), plus colours BAKED as a vertex attribute at build time:
+// blue on the approach to each corner, red at its apex, green on the exit,
+// neutral cool guide between corners. Colours come from arc position relative
+// to corner spans detected from smoothed |curvature| - the old fragment-side
+// phase from a per-sample curvature extremum collapsed to red-only because
+// |curvature| is constant inside an arc, so the extremum search tie-locked
+// onto the sample itself. The ribbon is a thin additive glow guide: feathered
+// edges, strong near fade (nothing saturated under the chase camera), far
+// fade, one draw call, buffers built once.
 
 import * as THREE from 'three';
 import { clamp, smoothstep } from '../utils.js';
@@ -22,37 +27,50 @@ function smoothPass(a, n, passes) {
   }
 }
 
+// Corner spans from smoothed |curvature|: contiguous regions above threshold
+// (gentlest arc on this track is R=80 -> |c|=0.0125; straights are ~0, so
+// 0.006 separates cleanly). Apex = midpoint of the span, same convention as
+// Track._findHairpins, so phase is well-defined even on constant-curvature
+// arcs where a naive extremum search tie-locks.
+function findCorners(c, n) {
+  const smAbs = new Float32Array(n);
+  for (let i = 0; i < n; i++) smAbs[i] = Math.abs(c[i]);
+  smoothPass(smAbs, n, 4);
+  const corners = [];
+  const TH = 0.006;
+  let i = 0;
+  while (i < n) {
+    if (smAbs[i] > TH) {
+      const start = i;
+      while (i < n && smAbs[i] > TH * 0.55) i++;
+      const end = Math.min(n - 1, i);
+      if (end - start > 3) corners.push({ i0: start, i1: end, sApex: ((start + end) / 2) * DS });
+    } else i++;
+  }
+  return corners;
+}
+
 export function computeRacingLine(track) {
   const n = track.points.length;
   const half = CONFIG.road.halfWidth;
   const maxOff = half - 1.35;
   const c = track.curvatures;
 
-  // Per-sample corner peak |curvature| within +-80 m. Doubles as the phase /
-  // strength reference: signed distance to the nearest local extremum is the
-  // entry(-) / apex(0) / exit(+) phase.
-  const W = Math.round(80 / DS);
-  const peak = new Float32Array(n);
-  const phase = new Float32Array(n);
-  const strength = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    const lo = Math.max(0, i - W), hi = Math.min(n - 1, i + W);
-    let best = i, bestK = Math.abs(c[i]);
-    for (let j = lo; j <= hi; j++) {
-      const ak = Math.abs(c[j]);
-      if (ak > bestK) { bestK = ak; best = j; }
-    }
-    peak[i] = bestK;
-    const d = (i - best) * DS; // signed distance to apex (m)
-    phase[i] = clamp(d / 45, -1, 1);
-    const corner = clamp(bestK / 0.008, 0, 1); // hairpin ~0.04, arc ~0.01
-    strength[i] = corner * (1 - smoothstep(45, 80, Math.abs(d)));
-  }
-
   // Inside bump: |curvature| relative to the LOCAL corner peak, so every
   // corner reaches 1.0 at its apex (hairpin and gentle arc alike); 0 on
   // straights. `winN` blurred tight (the apex cut), `winW` blurred wide (the
   // outside envelope reach).
+  const W = Math.round(80 / DS);
+  const peak = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const lo = Math.max(0, i - W), hi = Math.min(n - 1, i + W);
+    let bestK = Math.abs(c[i]);
+    for (let j = lo; j <= hi; j++) {
+      const ak = Math.abs(c[j]);
+      if (ak > bestK) bestK = ak;
+    }
+    peak[i] = bestK;
+  }
   const win = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     win[i] = clamp((Math.abs(c[i]) * 24) / Math.max(peak[i], 1e-6), 0, 1);
@@ -84,19 +102,59 @@ export function computeRacingLine(track) {
   smoothPass(off, n, 2);
   for (let i = 0; i < n; i++) off[i] = clamp(off[i], -maxOff, maxOff);
 
-  return { offsets: off, phases: phase, strengths: strength, maxOff };
+  // Baked colours: for each sample, signed arc distance to the nearest corner
+  // apex -> phase in [-1, 1] (entry=-1, apex=0, exit=+1); strength fades out
+  // ~20-80 m beyond the corner span and is 0 between corners. Asymmetric
+  // ramps (long entry, short exit) plus a steep blend window keep blue / red
+  // / green as distinct bands: the exit corner of a switchback hairpin leaves
+  // the QA closeup frame quickly, so pure green must arrive within ~15 m of
+  // the apex, and the blend must not spend 20 m in muddy blue+red magenta.
+  const corners = findCorners(c, n);
+  const colors = new Float32Array(n * 3);
+  const strengths = new Float32Array(n);
+  const RAMP_IN = 35, RAMP_OUT = 14;
+  const BLUE = [0.02, 0.16, 1.0], RED = [1.0, 0.06, 0.04], GREEN = [0.06, 1.0, 0.2];
+  const NEUTRAL = [0.30, 0.38, 0.52];
+  for (let i = 0; i < n; i++) {
+    const s = i * DS;
+    let bd = Infinity, bc = null;
+    for (let k = 0; k < corners.length; k++) {
+      const d = Math.abs(s - corners[k].sApex);
+      if (d < bd) { bd = d; bc = corners[k]; }
+    }
+    let r, g, b;
+    if (bc && bd < 130) {
+      const d = s - bc.sApex;
+      const dout = Math.max(bc.i0 * DS - s, s - bc.i1 * DS, 0);
+      strengths[i] = 1 - smoothstep(20, 80, dout);
+      // Pure hue for |phase| beyond the blend window, quick cross inside it.
+      const u = d < 0 ? clamp(-d / RAMP_IN, 0, 1) : clamp(d / RAMP_OUT, 0, 1);
+      const uu = smoothstep(0.35, 0.85, u);
+      const t0 = RED;
+      const t1 = d < 0 ? BLUE : GREEN;
+      r = t0[0] + (t1[0] - t0[0]) * uu;
+      g = t0[1] + (t1[1] - t0[1]) * uu;
+      b = t0[2] + (t1[2] - t0[2]) * uu;
+    } else {
+      r = NEUTRAL[0]; g = NEUTRAL[1]; b = NEUTRAL[2];
+    }
+    colors[i * 3] = r; colors[i * 3 + 1] = g; colors[i * 3 + 2] = b;
+  }
+
+  return { offsets: off, colors, strengths, maxOff };
 }
 
 // Thin additive glow ribbon on the road: blue entering a corner, red at the
-// apex, green on exit, gaussian-feathered across the width, faded in a few
-// metres ahead of the car and out again at draw distance. One draw call,
+// apex, green on exit (baked vertex colours), gaussian-feathered across the
+// width, hard-faded within ~10-24 m of the car so nothing saturated passes
+// under the chase camera, faded out again at draw distance. One draw call,
 // buffers built once.
 export function buildRacingLineMesh(track, line) {
   const n = track.points.length;
-  const w = 0.14; // half width (half of the old 0.27 solid stripe)
+  const w = 0.12; // half width (narrowed from 0.14)
   const COLS = 5; // 5 columns so the feather has geometry to resolve
   const positions = new Float32Array(n * COLS * 3);
-  const phaseAttr = new Float32Array(n * COLS);
+  const colorAttr = new Float32Array(n * COLS * 3);
   const alongAttr = new Float32Array(n * COLS);
   const acrossAttr = new Float32Array(n * COLS);
   const strengthAttr = new Float32Array(n * COLS);
@@ -106,6 +164,8 @@ export function buildRacingLineMesh(track, line) {
     const p = track.points[i];
     const r = track.rights[i];
     const o = line.offsets[i];
+    const cr = line.colors[i * 3], cg = line.colors[i * 3 + 1], cb = line.colors[i * 3 + 2];
+    const st = line.strengths[i];
     for (let k = 0; k < COLS; k++) {
       // k: 0..4 across the ribbon, side -1..1; acrossAttr 0..1 left->right.
       const side = (k / (COLS - 1)) * 2 - 1;
@@ -113,10 +173,10 @@ export function buildRacingLineMesh(track, line) {
       positions[v * 3] = p.x + r.x * (o + w * side);
       positions[v * 3 + 1] = p.y + 0.045;
       positions[v * 3 + 2] = p.z + r.z * (o + w * side);
-      phaseAttr[v] = line.phases[i];
+      colorAttr[v * 3] = cr; colorAttr[v * 3 + 1] = cg; colorAttr[v * 3 + 2] = cb;
       alongAttr[v] = i * DS;
       acrossAttr[v] = k / (COLS - 1);
-      strengthAttr[v] = line.strengths[i];
+      strengthAttr[v] = st;
     }
     if (i < n - 1) {
       const a = i * COLS, b = a + COLS;
@@ -131,7 +191,7 @@ export function buildRacingLineMesh(track, line) {
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geo.setAttribute('aPhase', new THREE.BufferAttribute(phaseAttr, 1));
+  geo.setAttribute('aColor', new THREE.BufferAttribute(colorAttr, 3));
   geo.setAttribute('aAlong', new THREE.BufferAttribute(alongAttr, 1));
   geo.setAttribute('aAcross', new THREE.BufferAttribute(acrossAttr, 1));
   geo.setAttribute('aStrength', new THREE.BufferAttribute(strengthAttr, 1));
@@ -143,48 +203,45 @@ export function buildRacingLineMesh(track, line) {
       uCarPos: { value: new THREE.Vector3() },
     },
     vertexShader: /* glsl */ `
-      attribute float aPhase;
+      attribute vec3 aColor;
       attribute float aAlong;
       attribute float aAcross;
       attribute float aStrength;
-      varying float vPhase;
+      varying vec3 vColor;
       varying float vAlong;
       varying float vAcross;
       varying float vStrength;
       varying vec3 vWPos;
+      varying float vCamDist;
       void main() {
-        vPhase = aPhase;
+        vColor = aColor;
         vAlong = aAlong;
         vAcross = aAcross;
         vStrength = aStrength;
         vec4 wp = modelMatrix * vec4(position, 1.0);
         vWPos = wp.xyz;
+        // View-space distance: camera sits at the origin of view space, so this
+        // is the true camera range - lets the near fade hug the chase camera
+        // without a new uniform.
+        vCamDist = length((viewMatrix * wp).xyz);
         gl_Position = projectionMatrix * viewMatrix * wp;
       }
     `,
     fragmentShader: /* glsl */ `
       uniform float uTime;
       uniform vec3 uCarPos;
-      varying float vPhase;
+      varying vec3 vColor;
       varying float vAlong;
       varying float vAcross;
       varying float vStrength;
       varying vec3 vWPos;
+      varying float vCamDist;
       void main() {
-        // Corner colour: blue entry -> red apex -> green exit (linear light;
-        // OutputPass tone-maps + sRGB-encodes downstream).
-        vec3 blue = vec3(0.02, 0.16, 1.0);
-        vec3 red = vec3(1.0, 0.06, 0.04);
-        vec3 green = vec3(0.06, 1.0, 0.2);
-        float p = vPhase;
-        vec3 cornerCol = p < 0.0 ? mix(blue, red, 1.0 + p) : mix(red, green, p);
-        // Neutral cool guide where there is no corner.
-        vec3 neutralCol = vec3(0.30, 0.38, 0.52);
-        vec3 col = mix(neutralCol, cornerCol, vStrength);
-
         float dist = distance(vWPos.xz, uCarPos.xz);
-        // Near fade: nothing under the camera, glow starts a few metres ahead.
-        float nearF = smoothstep(5.0, 16.0, dist);
+        // Near fade hugs the CAMERA (view-space range): nothing saturated
+        // within ~6-10 m of the lens, so the line never passes under the chase
+        // camera as a band, while colours ahead of the car stay fully visible.
+        float nearF = smoothstep(6.0, 14.0, vCamDist);
         // Far fade at draw distance.
         float farF = 1.0 - smoothstep(70.0, 160.0, dist);
         float pulse = 0.85 + 0.15 * sin(uTime * 2.6 - vAlong * 0.30);
@@ -196,9 +253,9 @@ export function buildRacingLineMesh(track, line) {
         feather *= smoothstep(0.0, 0.12, x) * (1.0 - smoothstep(0.88, 1.0, x));
 
         // Additive: alpha scales the added glow, road/car stay visible through.
-        float a = (0.30 + 0.55 * vStrength) * feather * nearF * farF * pulse;
+        float a = (0.25 + 0.60 * vStrength) * feather * nearF * farF * pulse;
         if (a < 0.004) discard;
-        gl_FragColor = vec4(col, a);
+        gl_FragColor = vec4(vColor, a);
       }
     `,
     transparent: true,

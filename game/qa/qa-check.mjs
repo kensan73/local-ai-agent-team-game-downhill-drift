@@ -115,11 +115,12 @@ async function main() {
       await sleep(200);
       const t = await state();
       slipHB = Math.max(slipHB, Math.abs(t.driftAngle));
+      // Shoot MID-HOLD so tyre smoke and skid marks are alive in the frame.
+      if (i === 3) await shot('03-drift.png');
     }
     await evaluate(sessionId, `return (window.dispatchEvent(new KeyboardEvent('keyup',{code:'Space'})), true)`);
     await sleep(300);
     s = await state();
-    await shot('03-drift.png');
     results.push(['handbrake drift', `slipHB ${(slipHB * 57.3).toFixed(0)}° post ${(s.driftAngle * 57.3).toFixed(0)}° drifting ${s.drifting} score ${Math.round(s.score)} fps ${s.fps.toFixed(0)}`]);
 
     // 4. Recovery under autopilot.
@@ -174,13 +175,19 @@ async function main() {
       if (hp > 0) {
         await evaluate(sessionId, `return window.__qaTeleport(${hp} - 30)`);
         await sleep(900);
+        // Oblique from OUTSIDE the fold (away from the entry/exit chord
+        // midpoint) so entry blue, apex red and exit green are all in frame
+        // within ~25-45 m, where the thin ribbon still resolves.
         await evaluate(sessionId, `
-          const d = window.__drift, h = d.heading;
-          const fx = Math.sin(h), fz = Math.cos(h);
-          const p = d.position;
+          const t = window.__track, DS = 2.0;
+          const i = Math.round(${hp} / DS);
+          const p = t.points[i];
+          const e = t.points[Math.max(0, i - 15)], x = t.points[Math.min(t.points.length - 1, i + 15)];
+          let ox = p.x - (e.x + x.x) / 2, oz = p.z - (e.z + x.z) / 2;
+          const ol = Math.hypot(ox, oz) || 1; ox /= ol; oz /= ol;
           window.__qaCam = {
-            pos: { x: p.x - fx * 14, y: p.y + 9, z: p.z - fz * 14 },
-            target: { x: p.x + fx * 10, y: p.y - 1, z: p.z + fz * 10 },
+            pos: { x: p.x + ox * 26, y: p.y + 26, z: p.z + oz * 26 },
+            target: { x: p.x, y: p.y, z: p.z },
             fov: 55,
           };
           return true;

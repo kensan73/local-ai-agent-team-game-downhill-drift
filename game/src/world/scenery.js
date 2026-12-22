@@ -152,6 +152,33 @@ export function buildScenery(track, quality) {
   const obstacles = new SpatialHash(15);
   const obstacleEntries = []; // { kind, index, x, z, r } in instance order
 
+  // Aerial perspective matched to the terrain dissolve (terrain.js): FogExp2
+  // is negligible below ~300 m while the terrain fades from 80 m, so
+  // mid-distance foliage used to stay saturated over hazy ground. Mix the
+  // composited colour to the sky-horizon haze (linear, pre-tonemap = same
+  // ACES path as the terrain/haze band; values match sky.js HAZE).
+  const hazeCol = new THREE.Color().setRGB(1.32, 1.29, 1.22);
+  function applyAerialHaze(mat, key) {
+    const prev = mat.onBeforeCompile;
+    mat.onBeforeCompile = (shader) => {
+      if (prev) prev(shader);
+      shader.uniforms.uFogT = { value: hazeCol };
+      shader.vertexShader = 'varying float vTreeFar;\n' + shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vec4 wPosH = modelMatrix * instanceMatrix * vec4(transformed, 1.0);
+        vTreeFar = smoothstep(80.0, 320.0, distance(wPosH.xyz, cameraPosition));`
+      );
+      shader.fragmentShader = 'uniform vec3 uFogT;\nvarying float vTreeFar;\n' +
+        shader.fragmentShader.replace(
+          '#include <tonemapping_fragment>',
+          `gl_FragColor.rgb = mix(gl_FragColor.rgb, uFogT, vTreeFar);
+          #include <tonemapping_fragment>`
+        );
+    };
+    mat.customProgramCacheKey = () => key;
+  }
+
   const pineMat = new THREE.MeshStandardMaterial({
     vertexColors: true, flatShading: true, roughness: 0.9, metalness: 0,
   });
@@ -175,6 +202,9 @@ export function buildScenery(track, quality) {
   const rockMat = new THREE.MeshStandardMaterial({
     color: 0xffffff, flatShading: true, roughness: 0.95,
   });
+  applyAerialHaze(pineMat, 'pine');
+  applyAerialHaze(shrubMat, 'shrub');
+  applyAerialHaze(rockMat, 'rock');
 
   const trees = scatter(track, quality.trees, pineGeometry(), pineMat, {
     minRoadDist: 9.5, maxSlope: 1.1, clusterMin: 0.33,
@@ -282,17 +312,24 @@ export function buildScenery(track, quality) {
   // Segmented plane with radial vertex colours: the flat unlit olive plane
   // read as a hard dark band on the horizon, so haze it toward the fog colour
   // with distance (baked aerial perspective, no shader cost).
-  const floorGeo = new THREE.PlaneGeometry(14000, 14000, 48, 48);
+  const floorGeo = new THREE.PlaneGeometry(40000, 40000, 96, 96);
   {
     const fp = floorGeo.attributes.position;
     const fc = new Float32Array(fp.count * 3);
     const cFloor = new THREE.Color(0x59604e);
-    const cHaze = new THREE.Color(CONFIG.sky.fogColor);
+    const cHaze = new THREE.Color().setRGB(1.32, 1.29, 1.22); // sky-horizon tone
     const tc = new THREE.Color();
     for (let i = 0; i < fp.count; i++) {
-      // Plane local x/y map to world x/z after the -90deg X rotation.
-      const r = Math.hypot(fp.getX(i), fp.getY(i));
-      tc.copy(cFloor).lerp(cHaze, smoothstep(250, 2600, r));
+      // Plane local x/y map to world x/z after the -90deg X rotation; local z
+      // becomes world Y, so setZ carves large-scale valley relief (wavelengths
+      // >> 417 m quad size) so the floor is not a flat unlit sheet.
+      const lx = fp.getX(i), ly = fp.getY(i);
+      const h = Math.sin(lx * 0.00042) * Math.cos(ly * 0.00037) * 9
+              + Math.sin(lx * 0.00013 + ly * 0.00021) * 6;
+      fp.setZ(i, h);
+      const r = Math.hypot(lx, ly);
+      tc.copy(cFloor).lerp(cHaze, smoothstep(150, 900, r));
+      tc.multiplyScalar(1.0 + h * 0.004);
       fc[i * 3] = tc.r; fc[i * 3 + 1] = tc.g; fc[i * 3 + 2] = tc.b;
     }
     floorGeo.setAttribute('color', new THREE.BufferAttribute(fc, 3));

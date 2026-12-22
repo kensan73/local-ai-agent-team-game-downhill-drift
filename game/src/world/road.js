@@ -98,11 +98,11 @@ export function buildRoad(track, line) {
           `#include <color_fragment>
           float grain = vnoise(vWPos.xz * 6.0);
           float patchN = fbm(vWPos.xz * 0.045);
-          vec3 asphalt = mix(vec3(0.075, 0.078, 0.085), vec3(0.11, 0.112, 0.12), patchN);
+          vec3 asphalt = mix(vec3(0.130, 0.135, 0.145), vec3(0.175, 0.178, 0.190), patchN);
           asphalt *= 0.88 + 0.26 * grain;
           float tarN = vnoise(vWPos.xz * 0.17 + fbm(vWPos.xz * 0.05) * 1.6);
           float tar = smoothstep(0.05, 0.0, abs(tarN - 0.5));
-          asphalt = mix(asphalt, vec3(0.028), tar * 0.75);
+          asphalt = mix(asphalt, vec3(0.050), tar * 0.55);
           float wear = 0.72 + 0.28 * vnoise(vec2(vAlong * 2.7, vLat * 5.0));
           float edgeC = uHalf - uEdgeInset;
           float edge = smoothstep(uEdgeW, uEdgeW * 0.35, abs(abs(vLat) - edgeC)) * wear;
@@ -111,7 +111,7 @@ export function buildRoad(track, line) {
           vec3 col = mix(asphalt, lineCol, clamp(edge + dash, 0.0, 1.0));
           float roff = (texture2D(uLine, vec2(vAlong / uLen, 0.5)).r * 2.0 - 1.0) * uMaxOff;
           float groove = smoothstep(uGroove, uGroove * 0.3, abs(vLat - roff));
-          col *= 1.0 - groove * 0.45;
+          col *= 1.0 - groove * 0.32;
           // Warm sun-bleached patches breaking up the grey.
           col = mix(col, vec3(0.12, 0.10, 0.08), smoothstep(0.4, 0.9, fbm(vWPos.xz * 0.02)) * 0.35);
           diffuseColor.rgb = col;`
@@ -136,6 +136,7 @@ export function buildRoad(track, line) {
   const railPos = new Float32Array(n * 3 * 3);
   const railIdx = new Uint32Array((n - 1) * 2 * 6);
   const RAIL_Y = [0.48, 0.66, 0.88];
+  let rIdx = 0;
   for (let i = 0; i < n; i++) {
     const p = track.points[i];
     const r = track.rights[i];
@@ -148,18 +149,21 @@ export function buildRoad(track, line) {
       railPos[v * 3 + 1] = p.y + RAIL_Y[k];
       railPos[v * 3 + 2] = p.z + r.z * xs[k];
     }
-    if (i < n - 1) {
+    // Skip the connector where hillSide flips (the hairpin fold): the rail
+    // changes travel-side there, and connecting across would stretch a ~12 m
+    // plank over the road (round-4 defect). A 2 m expansion gap is correct.
+    if (i < n - 1 && track.hillSide[i] === track.hillSide[i + 1]) {
       for (let k = 0; k < 2; k++) {
         const a = i * 3 + k, b = a + 1, c = (i + 1) * 3 + k, dd = c + 1;
-        const o = (i * 2 + k) * 6;
-        railIdx[o] = a; railIdx[o + 1] = b; railIdx[o + 2] = c;
-        railIdx[o + 3] = b; railIdx[o + 4] = dd; railIdx[o + 5] = c;
+        railIdx[rIdx] = a; railIdx[rIdx + 1] = b; railIdx[rIdx + 2] = c;
+        railIdx[rIdx + 3] = b; railIdx[rIdx + 4] = dd; railIdx[rIdx + 5] = c;
+        rIdx += 6;
       }
     }
   }
   const railGeo = new THREE.BufferGeometry();
   railGeo.setAttribute('position', new THREE.BufferAttribute(railPos, 3));
-  railGeo.setIndex(new THREE.BufferAttribute(railIdx, 1));
+  railGeo.setIndex(new THREE.BufferAttribute(railIdx.subarray(0, rIdx), 1));
   // flatShading derives normals per-fragment; no vertex normals needed.
   const railMat = new THREE.MeshStandardMaterial({
     color: 0x7e848b, metalness: 0.75, roughness: 0.38, side: THREE.DoubleSide, flatShading: true,

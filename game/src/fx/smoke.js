@@ -48,7 +48,7 @@ export class Smoke {
           float r = length(d) * 2.0;
           // Soft radial falloff (quadratic): no hard edges, wispy centre.
           float soft = max(0.0, 1.0 - r * r);
-          float a = soft * soft * pow(1.0 - vLife, 1.6) * 0.16 * (0.7 + 0.6 * vSeed);
+          float a = soft * soft * pow(1.0 - vLife, 1.6) * 0.24 * (0.7 + 0.6 * vSeed);
           if (a < 0.008) discard;
           gl_FragColor = vec4(vec3(0.80, 0.78, 0.76), a);
         }

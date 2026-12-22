@@ -7,7 +7,10 @@ import { GLSL_NOISE } from '../shaders/common.js';
 import { CONFIG } from '../config.js';
 
 const RES = 3.2;      // metres per vertex
-const MARGIN = 430;   // metres beyond the course bounding box
+// 1000 m (was 430): from the road/close-up cameras the old grid boundary
+// silhouetted as a hard straight edge against the sky. The far band now
+// reaches past the haze horizon and is faded into fog colour in-shader.
+const MARGIN = 1000;  // metres beyond the course bounding box
 
 // 3-octave fbm for the macro colour layers: one octave (4 hash21 evals)
 // cheaper than the shared 4-octave fbm and visually indistinguishable at
@@ -129,6 +132,8 @@ export function buildTerrain(track) {
   // Break up the vertex colours with procedural noise in the fragment stage.
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uSunDir = { value: sunDir };
+    // sky-horizon tone (matches scene.fog.color in sky.js)
+    shader.uniforms.uFog = { value: new THREE.Color().setRGB(1.32, 1.29, 1.22) };
     shader.vertexShader = 'varying vec3 vWPos;\nvarying vec3 vWNormal;\n' + shader.vertexShader.replace(
       '#include <begin_vertex>',
       `#include <begin_vertex>
@@ -136,22 +141,35 @@ export function buildTerrain(track) {
       vWNormal = normalize(mat3(modelMatrix) * normal);`
     );
     shader.fragmentShader =
-      'uniform vec3 uSunDir;\nvarying vec3 vWPos;\nvarying vec3 vWNormal;\n' + GLSL_NOISE + GLSL_FBM3 + '\n' + shader.fragmentShader.replace(
+      'uniform vec3 uSunDir;\nuniform vec3 uFog;\nvarying vec3 vWPos;\nvarying vec3 vWNormal;\n' + GLSL_NOISE + GLSL_FBM3 + '\n' + shader.fragmentShader.replace(
         '#include <color_fragment>',
         `#include <color_fragment>
         float distToCamera = length(vWPos - cameraPosition);
-        float tn = fbm(vWPos.xz * 0.35);
-        float tn2 = vnoise(vWPos.xz * 2.2);
         float slopeUp = clamp(vWNormal.y, 0.0, 1.0);
-        // The XZ noise reads as vertical stripes on cliffs, so fade it out on
-        // steep faces where the height strata below take over.
-        diffuseColor.rgb *= mix(1.0, 0.82 + 0.36 * tn + 0.10 * tn2, mix(0.30, 1.0, slopeUp));
+        float steepness = 1.0 - slopeUp;
+        // Pure XZ noise is constant down a vertical face, which read as
+        // vertical wood-grain streaks on cliffs. On steep faces sample the
+        // noise in (height, along-face) space instead - the face's horizontal
+        // axis is the normal's XZ direction - so cliffs get mottled rock;
+        // flat ground keeps plain XZ noise.
+        vec2 nXZ = vWNormal.xz;
+        float nL = length(nXZ);
+        vec2 npSteep = vec2(vWPos.y * 0.31,
+                            dot(vWPos.xz, nL > 0.001 ? nXZ / nL : vec2(0.0)) * 0.31);
+        vec2 np = mix(npSteep, vWPos.xz * 0.31, smoothstep(0.0, 0.45, slopeUp));
+        float tn = fbm(np * 0.35);
+        float tn2 = vnoise(np * 2.2);
+        // High-frequency noise aliases into stripes at range, so fade it out;
+        // the macro patches below carry the mid-distance variation instead.
+        float midFade = 1.0 - smoothstep(140.0, 300.0, distToCamera);
+        diffuseColor.rgb *= mix(1.0, 0.82 + 0.36 * tn + 0.10 * tn2,
+                                mix(0.30, 1.0, slopeUp) * midFade);
         // Macro-scale dirt/rock patches (~0.007 scale) so hillside and valley
         // walls are not flat colour sheets. 3-octave fbm and gated behind a
         // distance fade: the patches are invisible at range, so distant
         // fragments skip the fbm cost entirely (the branch is coherent -
         // distance varies smoothly across the screen).
-        float macroFade = 1.0 - smoothstep(190.0, 255.0, distToCamera);
+        float macroFade = 1.0 - smoothstep(240.0, 420.0, distToCamera);
         float macro = 0.0, macro2 = 0.0;
         if (macroFade > 0.0) {
           macro = fbm3(vWPos.xz * 0.007);
@@ -162,18 +180,36 @@ export function buildTerrain(track) {
         }
         // Fine detail octave, faded out with distance to avoid shimmer.
         float detailFade = 1.0 - smoothstep(60.0, 200.0, distToCamera);
-        float tn3 = vnoise(vWPos.xz * 8.0);
+        float tn3 = vnoise(np * 8.0);
         diffuseColor.rgb *= 1.0 + (tn3 - 0.5) * 0.24 * detailFade;
         // Height-based strata masked to steep faces (cliffs). Warped by the
         // already-computed macro noises (reused instead of a third fbm; the
         // strata fade below reaches 0 before the macro gate does), frequency
         // varies with slope, and everything fades out with distance so far
         // walls do not read as striped tarp.
-        float steepness = 1.0 - slopeUp;
         float strataFade = steepness * (1.0 - smoothstep(70.0, 230.0, distToCamera));
         float warp = macro * 7.0 + macro2 * 5.0;
         float str = 0.5 + 0.5 * sin(vWPos.y * mix(0.55, 1.45, steepness * steepness) + warp);
         diffuseColor.rgb *= mix(1.0, 0.80 + 0.40 * str, strataFade * 0.8);
+        // One low-frequency noise on far slopes only: relief so the extended
+        // terrain does not read as a flat slab, at 4 hashes per far fragment.
+        // Reach full fog colour before the mesh boundary (~1.5 km from the
+        // road) so the terrain edge silhouette melts into haze with no hard
+        // straight top edge left on the horizon.
+        // Aerial-perspective dissolve completes by ~320 m: the valley side
+        // slope at ~400 m was the hard straight horizon edge (only ~80%
+        // dissolved with the old 120-600 ramp, leaving a 9-level step against
+        // the fully-hazed band above). Road-side terrain (<80 m) stays crisp.
+        float far = smoothstep(80.0, 320.0, distToCamera);
+        float farN = vnoise(np * 0.012 + vec2(vWPos.y * 0.02, -vWPos.y * 0.013));
+        diffuseColor.rgb *= mix(1.0, 0.86 + 0.28 * farN, far);
+        // Aerial perspective: haze rises toward the valley floor and with
+        // range, so the cliff/valley side reads as sunlit depth and the far
+        // mesh edge melts into the horizon haze instead of a hard line.
+        float below = smoothstep(4.0, 110.0, cameraPosition.y - vWPos.y);
+        float valleyHaze = below * smoothstep(90.0, 600.0, distToCamera);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.60, 0.55, 0.47), valleyHaze * 0.45);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.67, 0.60, 0.51), far);
         // Darken steep slopes (less ambient bounce, exposed rock).
         diffuseColor.rgb *= mix(0.85, 1.0, slopeUp);`,
       ).replace(
@@ -184,12 +220,33 @@ export function buildTerrain(track) {
         // used to read as black slabs on the horizon. Lift them toward
         // sunlit warm rock; the scene fog applied later adds aerial haze.
         float steepB = 1.0 - clamp(vWNormal.y, 0.0, 1.0);
-        float backB = 1.0 - smoothstep(-0.30, 0.12, dot(vWNormal, uSunDir));
+        float sunFace = dot(vWNormal, uSunDir);
+        float backB = 1.0 - smoothstep(-0.30, 0.12, sunFace);
         float lift = steepB * backB;
         if (lift > 0.002) {
           reflectedLight.indirectDiffuse +=
             (diffuseColor.rgb * vec3(1.05, 0.86, 0.66) * 1.25 + vec3(0.045, 0.040, 0.034)) * lift;
+        }
+        // Sky-dome fill for faces the sun misses (shadowed cliffs, valley
+        // floor): the weak hemisphere light alone left them flat unlit walls.
+        float skyMiss = 1.0 - smoothstep(-0.05, 0.40, sunFace);
+        if (skyMiss > 0.002) {
+          reflectedLight.indirectDiffuse +=
+            diffuseColor.rgb * vec3(0.30, 0.36, 0.46) * (skyMiss * 0.85);
         }`
+      ).replace(
+        // Post-lighting dissolve: the diffuse-stage fade cannot remove the
+        // rim silhouette because sun/hemi/IBL still modulate it; mix the
+        // composited colour to fog so the terrain edge matches the haze
+        // band behind it exactly (far reaches 1 before the mesh boundary).
+        // (Hook is on tonemapping_fragment below - linear mix, same ACES
+        // path as the band.)
+        // Mix in linear radiance BEFORE tone mapping so the dissolve goes
+        // through the same ACES path as the haze band (matching pixel tone);
+        // mixing after opaque_fragment would clamp uFog>1 to white instead.
+        '#include <tonemapping_fragment>',
+        `gl_FragColor.rgb = mix(gl_FragColor.rgb, uFog, far);
+        #include <tonemapping_fragment>`
       );
   };
   mat.customProgramCacheKey = () => 'terrain';
