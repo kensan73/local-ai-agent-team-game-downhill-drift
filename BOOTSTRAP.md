@@ -1,6 +1,12 @@
 # BOOTSTRAP — how to fire this whole setup back up
 
-After a reboot, from a terminal:
+After a reboot, the easy way — one script at the repo root:
+
+```bash
+~/local-ai-agent-team-game/start_opencode_ide_to_develop_team_game.sh
+```
+
+It boots everything below, then opens OpenCode. Or do it manually, from a terminal:
 
 ```bash
 cd ~/local-ai-agent-team-game
