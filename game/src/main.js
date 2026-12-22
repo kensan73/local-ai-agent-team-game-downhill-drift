@@ -165,14 +165,40 @@ function boot() {
     ui.hideResults();
   }
 
+  // ---- Adaptive performance ------------------------------------------------
+  // Real GPUs at fullscreen/DPR2 are fill-rate bound where headless QA is
+  // not, so fps can only be judged from the live frame time. One-way ladder:
+  // 1) internal render scale 0.8, 2) god rays off, 3) bloom off, 4) low preset.
+  // Manual G override always stays available.
+  const perf = { scale: 1, step: 0, lowT: 0, cool: 3, maxStep: 5 };
+  function perfPixelRatio() {
+    return Math.min(window.devicePixelRatio, CONFIG.quality[qualityLevel].pixelRatio) * perf.scale;
+  }
+  function applyPerfScale() {
+    renderer.setPixelRatio(perfPixelRatio());
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    post.composer.setPixelRatio(perfPixelRatio());
+    post.composer.setSize(window.innerWidth, window.innerHeight);
+  }
+  function updatePerf(dt) {
+    perf.cool -= dt;
+    if (perf.step >= perf.maxStep || perf.cool > 0) return;
+    perf.lowT = fpsEma < 45 ? perf.lowT + dt : Math.max(0, perf.lowT - dt * 2);
+    if (perf.lowT < 2.5) return;
+    perf.lowT = 0; perf.cool = 3; perf.step += 1;
+    if (perf.step === 1) { perf.scale = 0.8; applyPerfScale(); ui.toast('Performance: render scale 80%'); }
+    else if (perf.step === 2) { post.godRays.enabled = false; ui.toast('Performance: god rays off'); }
+    else if (perf.step === 3) { post.bloom.enabled = false; ui.toast('Performance: bloom off'); }
+    else if (perf.step === 4) { applyQuality('low'); ui.toast('Performance: low quality'); }
+    else { perf.scale *= 0.8; skyRig.sun.castShadow = false; applyPerfScale(); ui.toast('Performance: shadows off'); }
+  }
+  window.__perf = perf; // QA/debug: adaptive-perf state.
+
   // ---- Quality toggle ----------------------------------------------------
   function applyQuality(level) {
     qualityLevel = level;
     const q = CONFIG.quality[level];
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, q.pixelRatio));
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    post.composer.setPixelRatio(Math.min(window.devicePixelRatio, q.pixelRatio));
-    post.composer.setSize(window.innerWidth, window.innerHeight);
+    applyPerfScale();
     post.bloom.enabled = q.bloom;
     post.godRays.enabled = q.godRays;
 
@@ -355,6 +381,7 @@ function boot() {
       last = now;
       if (dt > 0.25) dt = 0.25;
       fpsEma += (1 / Math.max(dt, 1e-4) - fpsEma) * 0.05;
+      updatePerf(dt);
 
       // Fixed-step physics.
       const inp = input.sample();

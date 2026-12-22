@@ -59,7 +59,7 @@ export const CONFIG = {
     exposure: 0.6,
   },
   quality: {
-    high: { shadowMap: 2048, trees: 9000, shrubs: 3200, rocks: 900, godRays: true, bloom: true, pixelRatio: 1.75 },
+    high: { shadowMap: 2048, trees: 9000, shrubs: 3200, rocks: 900, godRays: true, bloom: true, pixelRatio: 1.5 },
     low:  { shadowMap: 1024, trees: 4200, shrubs: 1400, rocks: 450, godRays: false, bloom: false, pixelRatio: 1.0 },
   },
   score: {
