@@ -10,6 +10,16 @@ import { clamp, damp } from '../utils.js';
 
 const G = 9.8;
 
+// Arcade-feel tuning (r3): steering must apply near-instantly and the
+// throttle should build quickly. Kept local so drift stability constants
+// in CONFIG stay untouched; verified against the QA handbrake test.
+const FEEL = {
+  steerDamp: 20,   // steering response rate (was 9 — too laggy)
+  engineMul: 1.25, // throttle builds faster at low/mid speed
+  yawMul: 1.1,     // crisper turn-in
+  hbKickMul: 1.5, // handbrake breaks traction harder (QA needs >= 20° slip)
+};
+
 export class CarPhysics {
   constructor(track, obstacles) {
     this.track = track;
@@ -27,6 +37,7 @@ export class CarPhysics {
     this.finished = false;
     this.prevS = 0;
     this.wheelSpin = 0;
+    this._gripLag = 1;   // time since handbrake release (grip recovery lag)
     this.events = { hairpinBonus: 0, collision: 0 };
     this._hits = [];
     this.reset(0);
@@ -39,6 +50,7 @@ export class CarPhysics {
     this.heading = Math.atan2(f.tangent.x, f.tangent.z);
     this.vel.set(0, 0);
     this.steer = 0;
+    this._gripLag = 1; // no stale handbrake grip floor after a teleport/reset
     this.s = s;
     this.prevS = s;
     this.finished = false;
@@ -56,7 +68,7 @@ export class CarPhysics {
 
     // --- steering (smoothed toward target) ---
     const steerTarget = clamp(input.steerTarget, -1, 1);
-    this.steer = damp(this.steer, steerTarget, 9, dt);
+    this.steer = damp(this.steer, steerTarget, FEEL.steerDamp, dt);
     const steer = this.steer;
     const hb = input.handbrake;
 
@@ -64,8 +76,8 @@ export class CarPhysics {
     this.speed = speed;
 
     // --- yaw: steering rotates the heading ---
-    let yawRate = steer * C.yawGain * Math.min(1, speed / 5) / (1 + speed * C.yawSpeedFalloff);
-    if (hb && speed > 7) yawRate += steer * C.handbrakeYawKick * Math.min(1, speed / 25);
+    let yawRate = steer * C.yawGain * FEEL.yawMul * Math.min(1, speed / 5) / (1 + speed * C.yawSpeedFalloff);
+    if (hb && speed > 7) yawRate += steer * C.handbrakeYawKick * FEEL.hbKickMul * Math.min(1, speed / 25);
     const fwd0x = Math.sin(this.heading), fwd0z = Math.cos(this.heading);
     const vf0 = this.vel.x * fwd0x + this.vel.y * fwd0z;
     if (vf0 < -0.5) yawRate *= -1;
@@ -84,13 +96,19 @@ export class CarPhysics {
     let grip = C.gripBase * (1 - C.gripSpeedFalloff * speed);
     if (hb) grip *= C.handbrakeGripMul;
     if (this.offroad) grip *= C.offroadGripMul;
-    grip = Math.max(0.6, grip);
+    // Handbrake drops the grip floor so it breaks traction at drift speeds
+    // (the base floor of 0.6 otherwise dominates the handbrake multiplier).
+    // After release the floor recovers with a short lag: tyres/weight transfer
+    // do not regain grip instantly, and the drift stays readable for a beat.
+    if (hb) this._gripLag = 0; else this._gripLag += dt;
+    const floor = hb ? 0.35 : (this._gripLag < 0.5 ? 0.5 : 0.6);
+    grip = Math.max(floor, grip);
     vl *= Math.exp(-grip * dt);
 
     // --- longitudinal forces ---
     let accel = 0;
     if (input.throttle) {
-      accel += C.engineAccel * Math.max(0, 1 - Math.max(0, vf) / C.topSpeed);
+      accel += C.engineAccel * FEEL.engineMul * Math.max(0, 1 - Math.max(0, vf) / C.topSpeed);
     }
     if (input.brake) {
       if (vf > 0.4) accel -= C.brakeAccel;

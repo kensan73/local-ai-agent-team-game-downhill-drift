@@ -130,6 +130,7 @@ function boot() {
   // ---- Car visuals -------------------------------------------------------
   const _fwd = new THREE.Vector3();
   const _rgt = new THREE.Vector3();
+  const _qaT = new THREE.Vector3();
   const _wp = new THREE.Vector3();
   const _emitVel = new THREE.Vector3();
   const _prevL = { x: 0, y: 0, z: 0 };
@@ -229,6 +230,9 @@ function boot() {
   window.__drift = driftState;
   window.__scene = scene; // QA/debug: scene graph inspection.
   window.__renderer = renderer; // QA/debug: renderer/shadow state inspection.
+  window.__camera = camera; // QA/debug: camera inspection / close-up framing.
+  window.__track = track; // QA/debug: track geometry for teleport-to-corner shots.
+  window.__qaTeleport = (s) => { physics.reset(s); skids.clearLast(); chase._init = false; }; // QA: place car at arc-length s; chase snaps instead of lerping from the old spot.
 
   // QA autopilot hook: track length + centerline sampling for test steering.
   const _qaOut = { pos: new THREE.Vector3(), tangent: new THREE.Vector3(), right: new THREE.Vector3() };
@@ -270,6 +274,38 @@ function boot() {
       updateCarVisuals(dt);
       updateFx(dt);
       chase.update(physics, dt, physics.speed);
+
+      // QA close-up camera override (qa/qa-check.mjs --closeups). Inert unless set.
+      // qc.off/look are car-relative {f,r,u} components, re-evaluated every
+      // frame so the car stays framed while moving; qc.pos/target are static.
+      if (window.__qaCam) {
+        const qc = window.__qaCam;
+        if (qc.off) {
+          const h = physics.heading;
+          const fx = Math.sin(h), fz = Math.cos(h);
+          const rx = -fz, rz = fx;
+          const o = qc.off;
+          const lk = qc.look || { f: 0, r: 0, u: 0 };
+          camera.position.set(
+            physics.pos.x + fx * o.f + rx * o.r,
+            physics.pos.y + o.u,
+            physics.pos.z + fz * o.f + rz * o.r,
+          );
+          camera.up.set(0, 1, 0);
+          _qaT.set(
+            physics.pos.x + fx * lk.f + rx * lk.r,
+            physics.pos.y + lk.u,
+            physics.pos.z + fz * lk.f + rz * lk.r,
+          );
+          camera.lookAt(_qaT);
+        } else {
+          camera.position.copy(qc.pos);
+          camera.up.set(0, 1, 0);
+          // Plain object target: pass components (lookAt(obj) would NaN the matrix).
+          camera.lookAt(qc.target.x, qc.target.y, qc.target.z);
+        }
+        if (qc.fov && camera.fov !== qc.fov) { camera.fov = qc.fov; camera.updateProjectionMatrix(); }
+      }
 
       // Racing line + sun + god rays follow the car.
       racingLine.material.uniforms.uTime.value = now / 1000;

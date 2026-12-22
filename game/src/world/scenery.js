@@ -32,14 +32,33 @@ function pineGeometry() {
   return mergeGeometries(parts, false);
 }
 
+// Second species: squat broadleaf sapling (short trunk + two rounded canopy
+// lobes) so the valley is not a monoculture of pine cones.
 function shrubGeometry() {
-  const g = new THREE.IcosahedronGeometry(0.55, 0);
-  g.scale(1, 0.7, 1);
-  g.translate(0, 0.35, 0);
-  const c = new Float32Array(g.attributes.position.count * 3);
-  for (let i = 0; i < c.length; i += 3) { c[i] = 0.30; c[i + 1] = 0.34; c[i + 2] = 0.18; }
-  g.setAttribute('color', new THREE.BufferAttribute(c, 3));
-  return g;
+  const parts = [];
+  const trunk = new THREE.CylinderGeometry(0.10, 0.16, 1.3, 5);
+  trunk.translate(0, 0.65, 0);
+  const cT = new Float32Array(trunk.attributes.position.count * 3);
+  for (let i = 0; i < cT.length; i += 3) { cT[i] = 0.30; cT[i + 1] = 0.22; cT[i + 2] = 0.15; }
+  trunk.setAttribute('color', new THREE.BufferAttribute(cT, 3));
+  parts.push(trunk);
+
+  const lobes = [
+    [1.05, 0, 1.9, 0],
+    [0.72, 0.45, 2.5, 0.18],
+  ];
+  for (const [r, ox, oy, oz] of lobes) {
+    const g = new THREE.IcosahedronGeometry(r, 0);
+    g.scale(1, 0.8, 1);
+    g.translate(ox, oy, oz);
+    const c = new Float32Array(g.attributes.position.count * 3);
+    for (let i = 0; i < c.length; i += 3) { c[i] = 0.26; c[i + 1] = 0.32; c[i + 2] = 0.15; }
+    g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+    parts.push(g);
+  }
+  // mergeGeometries needs uniform indexness; the trunk is indexed, the
+  // icosahedron lobes are not.
+  return mergeGeometries(parts.map((p) => (p.index ? p.toNonIndexed() : p)), false);
 }
 
 function rockGeometry() {
@@ -92,7 +111,13 @@ function scatter(track, count, geo, mat, opts, rng, obstacleEntries, kind) {
     e.set((rng() - 0.5) * tilt, rng() * Math.PI * 2, (rng() - 0.5) * tilt);
     q.setFromEuler(e);
     pos.set(x, y - 0.15 * s, z);
-    scl.set(s, s * (0.85 + rng() * 0.3), s);
+    // Per-instance non-uniform scale (aspect) breaks silhouette repetition.
+    const asp = opts.aspect || 0;
+    scl.set(
+      s * (1 + (rng() - 0.5) * asp),
+      s * (0.85 + rng() * 0.3),
+      s * (1 + (rng() - 0.5) * asp)
+    );
     m4.compose(pos, q, scl);
     mesh.setMatrixAt(placed, m4);
     // setHSL works in the linear working space by default, which blows bright
@@ -154,18 +179,20 @@ export function buildScenery(track, quality) {
   const trees = scatter(track, quality.trees, pineGeometry(), pineMat, {
     minRoadDist: 9.5, maxSlope: 1.1, clusterMin: 0.33,
     scaleMin: 0.7, scaleMax: 1.45, hue: 0.30, hueVar: 0.10, sat: 0.28, light: 0.72, lightVar: 0.22,
+    tilt: 0.14, aspect: 0.28,
     collision: 0.75,
   }, rng, obstacleEntries, 'trees');
 
   const shrubs = scatter(track, quality.shrubs, shrubGeometry(), shrubMat, {
     minRoadDist: 6.5, maxSlope: 1.5, clusterMin: 0.36,
     scaleMin: 0.5, scaleMax: 1.8, hue: 0.24, hueVar: 0.12, sat: 0.25, light: 0.7, lightVar: 0.22,
+    tilt: 0.16, aspect: 0.35,
   }, rng, null, null);
 
   const rocks = scatter(track, quality.rocks, rockGeometry(), rockMat, {
     minRoadDist: 6.0, maxSlope: 2.5, clusterMin: 0.0,
     scaleMin: 0.4, scaleMax: 2.4, hue: 0.07, hueVar: 0.05, sat: 0.06, light: 0.55, lightVar: 0.20,
-    tilt: 0.5,
+    tilt: 0.5, aspect: 0.7,
     collision: 0.85,
   }, rng, obstacleEntries, 'rocks');
 
@@ -252,9 +279,27 @@ export function buildScenery(track, quality) {
   group.add(ridgeGroup);
 
   // ---- Valley floor -----------------------------------------------------
+  // Segmented plane with radial vertex colours: the flat unlit olive plane
+  // read as a hard dark band on the horizon, so haze it toward the fog colour
+  // with distance (baked aerial perspective, no shader cost).
+  const floorGeo = new THREE.PlaneGeometry(14000, 14000, 48, 48);
+  {
+    const fp = floorGeo.attributes.position;
+    const fc = new Float32Array(fp.count * 3);
+    const cFloor = new THREE.Color(0x59604e);
+    const cHaze = new THREE.Color(CONFIG.sky.fogColor);
+    const tc = new THREE.Color();
+    for (let i = 0; i < fp.count; i++) {
+      // Plane local x/y map to world x/z after the -90deg X rotation.
+      const r = Math.hypot(fp.getX(i), fp.getY(i));
+      tc.copy(cFloor).lerp(cHaze, smoothstep(250, 2600, r));
+      fc[i * 3] = tc.r; fc[i * 3 + 1] = tc.g; fc[i * 3 + 2] = tc.b;
+    }
+    floorGeo.setAttribute('color', new THREE.BufferAttribute(fc, 3));
+  }
   const floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(14000, 14000),
-    new THREE.MeshBasicMaterial({ color: 0x59604e })
+    floorGeo,
+    new THREE.MeshBasicMaterial({ vertexColors: true })
   );
   floor.rotation.x = -Math.PI / 2;
   floor.position.set(cx, -22, cz);

@@ -19,6 +19,9 @@ export class ChaseCamera {
 
   update(car, dt, speed) {
     const C = CONFIG.camera;
+    // Drift amount 0..1: during a drift the camera follows much tighter so
+    // counter-steer reads clearly instead of the cam swinging wide.
+    const driftAmt = Math.min(1, Math.abs(car.slip) / 0.45);
 
     // Direction of travel: velocity when moving, heading otherwise.
     if (car.speed > 2) this._target.set(car.vel.x, 0, car.vel.y).normalize();
@@ -28,10 +31,10 @@ export class ChaseCamera {
       this.dir.copy(this._target);
       this._init = true;
     } else {
-      this.dir.lerp(this._target, 1 - Math.exp(-4.5 * dt)).normalize();
+      this.dir.lerp(this._target, 1 - Math.exp(-(4.5 + driftAmt * 7) * dt)).normalize();
     }
 
-    const back = C.dist + speed * 0.06;
+    const back = C.dist + speed * 0.06 - driftAmt * 1.1;
     this._desired.set(
       car.pos.x - this.dir.x * back,
       car.pos.y + C.height + speed * 0.012,
@@ -40,9 +43,10 @@ export class ChaseCamera {
     if (this.camPos.lengthSq() === 0) {
       this.camPos.copy(this._desired);
     } else {
-      this.camPos.x = damp(this.camPos.x, this._desired.x, C.posDamp, dt);
-      this.camPos.y = damp(this.camPos.y, this._desired.y, C.posDamp * 1.5, dt);
-      this.camPos.z = damp(this.camPos.z, this._desired.z, C.posDamp, dt);
+      const pd = C.posDamp + driftAmt * 6;
+      this.camPos.x = damp(this.camPos.x, this._desired.x, pd, dt);
+      this.camPos.y = damp(this.camPos.y, this._desired.y, pd * 1.5, dt);
+      this.camPos.z = damp(this.camPos.z, this._desired.z, pd, dt);
     }
 
     this._look.set(
@@ -53,9 +57,10 @@ export class ChaseCamera {
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(this._look);
 
-    const fov = C.fovBase + Math.min(C.fovSpeedAdd, speed * 0.55);
+    // FOV kick with speed (snappier) plus a small drift bonus.
+    const fov = C.fovBase + Math.min(C.fovSpeedAdd, speed * 0.6) + driftAmt * 3;
     if (Math.abs(this.camera.fov - fov) > 0.05) {
-      this.camera.fov = damp(this.camera.fov, fov, 3, dt);
+      this.camera.fov = damp(this.camera.fov, fov, 9, dt);
       this.camera.updateProjectionMatrix();
     }
   }

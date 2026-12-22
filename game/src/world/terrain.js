@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { clamp, lerp, smoothstep, fbm2, valueNoise2 } from '../utils.js';
 import { GLSL_NOISE } from '../shaders/common.js';
+import { CONFIG } from '../config.js';
 
 const RES = 3.2;      // metres per vertex
 const MARGIN = 430;   // metres beyond the course bounding box
@@ -120,8 +121,14 @@ export function buildTerrain(track) {
     roughness: 0.96,
     metalness: 0.0,
   });
+  // Sun direction (same spherical convention as sky.js) for the ambient
+  // bounce lift on faces turned away from the sun.
+  const phi = THREE.MathUtils.degToRad(90 - CONFIG.sky.elevation);
+  const theta = THREE.MathUtils.degToRad(CONFIG.sky.azimuth);
+  const sunDir = new THREE.Vector3().setFromSphericalCoords(1, phi, theta);
   // Break up the vertex colours with procedural noise in the fragment stage.
   mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uSunDir = { value: sunDir };
     shader.vertexShader = 'varying vec3 vWPos;\nvarying vec3 vWNormal;\n' + shader.vertexShader.replace(
       '#include <begin_vertex>',
       `#include <begin_vertex>
@@ -129,7 +136,7 @@ export function buildTerrain(track) {
       vWNormal = normalize(mat3(modelMatrix) * normal);`
     );
     shader.fragmentShader =
-      'varying vec3 vWPos;\nvarying vec3 vWNormal;\n' + GLSL_NOISE + GLSL_FBM3 + '\n' + shader.fragmentShader.replace(
+      'uniform vec3 uSunDir;\nvarying vec3 vWPos;\nvarying vec3 vWNormal;\n' + GLSL_NOISE + GLSL_FBM3 + '\n' + shader.fragmentShader.replace(
         '#include <color_fragment>',
         `#include <color_fragment>
         float distToCamera = length(vWPos - cameraPosition);
@@ -168,7 +175,21 @@ export function buildTerrain(track) {
         float str = 0.5 + 0.5 * sin(vWPos.y * mix(0.55, 1.45, steepness * steepness) + warp);
         diffuseColor.rgb *= mix(1.0, 0.80 + 0.40 * str, strataFade * 0.8);
         // Darken steep slopes (less ambient bounce, exposed rock).
-        diffuseColor.rgb *= mix(0.85, 1.0, slopeUp);`
+        diffuseColor.rgb *= mix(0.85, 1.0, slopeUp);`,
+      ).replace(
+        '#include <lights_fragment_end>',
+        `#include <lights_fragment_end>
+        // Ambient bounce / rim lift: steep faces turned away from the sun get
+        // almost no direct light and the hemisphere fill is weak, so cliffs
+        // used to read as black slabs on the horizon. Lift them toward
+        // sunlit warm rock; the scene fog applied later adds aerial haze.
+        float steepB = 1.0 - clamp(vWNormal.y, 0.0, 1.0);
+        float backB = 1.0 - smoothstep(-0.30, 0.12, dot(vWNormal, uSunDir));
+        float lift = steepB * backB;
+        if (lift > 0.002) {
+          reflectedLight.indirectDiffuse +=
+            (diffuseColor.rgb * vec3(1.05, 0.86, 0.66) * 1.25 + vec3(0.045, 0.040, 0.034)) * lift;
+        }`
       );
   };
   mat.customProgramCacheKey = () => 'terrain';

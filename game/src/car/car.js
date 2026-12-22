@@ -54,29 +54,48 @@ function makeWheel(radius, width, side = 1) {
     spoke.position.x = side * (width / 2 + 0.005);
     group.add(spoke);
   }
+
+  // Bright sidewall ring on the outer face: gives the wheel a readable
+  // outline against dark asphalt even when the tyre is in shadow.
+  const ringGeo = new THREE.RingGeometry(radius * 0.68, radius * 0.8, 20);
+  ringGeo.rotateY(side * Math.PI / 2);
+  const ring = new THREE.Mesh(ringGeo, wheelMats.sidewall);
+  ring.position.x = side * (width / 2 + 0.004);
+  group.add(ring);
   return group;
 }
 
 const wheelMats = {
-  tyre: new THREE.MeshStandardMaterial({ color: 0x1d1f22, roughness: 0.95 }),
+  // Lighter, glossier, flat-shaded: the low sun catches facet highlights on
+  // the tread so the tyre silhouette reads against the dark road. Sheen adds
+  // a grazing-angle rim light so the tyre edge pops from any distance.
+  tyre: new THREE.MeshPhysicalMaterial({
+    color: 0x43474d, roughness: 0.7, flatShading: true,
+    sheen: 0.7, sheenColor: new THREE.Color(0x9aa7b8), sheenRoughness: 0.55,
+    // Faint emissive floor: keeps the tyre mass readable when the chase cam
+    // sees the shaded rear face (low sun leaves tyres in shadow from behind).
+    emissive: 0x171b22, emissiveIntensity: 1.0,
+  }),
   rim: new THREE.MeshStandardMaterial({ color: 0xdadde1, metalness: 0.95, roughness: 0.22 }),
-  rimDark: new THREE.MeshStandardMaterial({ color: 0x3a3d42, metalness: 0.8, roughness: 0.45 }),
+  rimDark: new THREE.MeshStandardMaterial({ color: 0x5a5f66, metalness: 0.8, roughness: 0.45 }),
+  sidewall: new THREE.MeshStandardMaterial({ color: 0x8b929b, metalness: 0.05, roughness: 0.6 }),
 };
 
-// Cheap baked contact shadow: radial-gradient alpha plane just above the
-// ground so the car stays grounded even with coarse shadow maps.
-function makeContactShadow() {
-  const size = 128;
+function radialShadowTexture(size, stops) {
   const cv = document.createElement('canvas');
   cv.width = cv.height = size;
   const ctx = cv.getContext('2d');
   const g = ctx.createRadialGradient(size / 2, size / 2, size * 0.05, size / 2, size / 2, size * 0.5);
-  g.addColorStop(0, 'rgba(0,0,0,0.55)');
-  g.addColorStop(0.55, 'rgba(0,0,0,0.32)');
-  g.addColorStop(1, 'rgba(0,0,0,0)');
+  for (const [o, a] of stops) g.addColorStop(o, `rgba(0,0,0,${a})`);
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, size, size);
-  const tex = new THREE.CanvasTexture(cv);
+  return new THREE.CanvasTexture(cv);
+}
+
+// Cheap baked contact shadow: radial-gradient alpha plane just above the
+// ground so the car stays grounded even with coarse shadow maps.
+function makeContactShadow() {
+  const tex = radialShadowTexture(128, [[0, 0.72], [0.55, 0.42], [1, 0]]);
   const mat = new THREE.MeshBasicMaterial({
     map: tex, transparent: true, depthWrite: false, fog: true,
   });
@@ -84,6 +103,21 @@ function makeContactShadow() {
   mesh.rotation.x = -Math.PI / 2;
   mesh.position.y = 0.03;
   mesh.renderOrder = 1;
+  return mesh;
+}
+
+// Tight AO blob under one tyre: a dark elliptical patch that anchors the
+// contact point visually against dark asphalt. Parented to the wheel's
+// steer group so it follows steering; sits on the ground plane (car-local
+// y ~ 0.035, i.e. slightly above the body shadow).
+function makeWheelShadow() {
+  const tex = radialShadowTexture(64, [[0, 0.78], [0.5, 0.5], [1, 0]]);
+  const mat = new THREE.MeshBasicMaterial({
+    map: tex, transparent: true, depthWrite: false, fog: true,
+  });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.78), mat);
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.renderOrder = 2;
   return mesh;
 }
 
@@ -160,7 +194,7 @@ export function buildCar() {
   const bumpF = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.26, 0.18), trimMat);
   bumpF.position.set(0, 0.47, 2.18);
   chassis.add(bumpF);
-  const bumpR = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.26, 0.18), trimMat);
+  const bumpR = new THREE.Mesh(new THREE.BoxGeometry(1.70, 0.26, 0.18), trimMat);
   bumpR.position.set(0, 0.49, -2.18);
   chassis.add(bumpR);
 
@@ -199,6 +233,10 @@ export function buildCar() {
     steer.position.set(x, y, z);
     const spin = makeWheel(C.wheelRadius, C.wheelWidth, x < 0 ? -1 : 1);
     steer.add(spin);
+    // Contact AO blob under this tyre (ground plane at car-local y ~ 0.035).
+    const ws = makeWheelShadow();
+    ws.position.y = 0.035 - y;
+    steer.add(ws);
     root.add(steer);
     wheels.push(spin);
     if (front) steerGroups.push(steer);

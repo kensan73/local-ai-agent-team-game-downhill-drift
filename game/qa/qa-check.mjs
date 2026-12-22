@@ -5,6 +5,9 @@
 // Console/page errors are captured via qa/trap.html.
 //
 // Usage: node qa/qa-check.mjs <label> [--serve=http://127.0.0.1:8000/]
+//        [--closeups]  additionally saves 07-closeup-wheels / 08-closeup-front /
+//        09-corner-line via the window.__qaCam override hook (additive; the
+//        default sequence and assertions are unchanged).
 
 import fs from 'fs';
 import path from 'path';
@@ -16,6 +19,7 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
 const label = args.find((a) => !a.startsWith('--')) || 'run';
+const closeups = args.includes('--closeups');
 const serveArg = args.find((a) => a.startsWith('--serve='));
 const SERVE = (serveArg ? serveArg.slice(8) : 'http://127.0.0.1:8000/').replace(/\/$/, '');
 
@@ -103,11 +107,20 @@ async function main() {
     results.push(['autopilot 6s', `speed ${(s.speed * 3.6).toFixed(0)} km/h fps ${s.fps.toFixed(0)} progress ${s.progress.toFixed(3)} slip ${(s.driftAngle * 57.3).toFixed(0)}°`]);
 
     // 3. Handbrake drift on the course (autopilot keeps throttle + counter-steers).
-    await hold('Space', 1400);
+    //    slipHB = max |slip| sampled DURING the hold (the true "slip on
+    //    handbrake"); the post-release reading is recovery continuity.
+    await evaluate(sessionId, `return (window.dispatchEvent(new KeyboardEvent('keydown',{code:'Space'})), true)`);
+    let slipHB = 0;
+    for (let i = 0; i < 7; i++) {
+      await sleep(200);
+      const t = await state();
+      slipHB = Math.max(slipHB, Math.abs(t.driftAngle));
+    }
+    await evaluate(sessionId, `return (window.dispatchEvent(new KeyboardEvent('keyup',{code:'Space'})), true)`);
     await sleep(300);
     s = await state();
     await shot('03-drift.png');
-    results.push(['handbrake drift', `driftAngle ${(s.driftAngle * 57.3).toFixed(0)}° drifting ${s.drifting} score ${Math.round(s.score)} fps ${s.fps.toFixed(0)}`]);
+    results.push(['handbrake drift', `slipHB ${(slipHB * 57.3).toFixed(0)}° post ${(s.driftAngle * 57.3).toFixed(0)}° drifting ${s.drifting} score ${Math.round(s.score)} fps ${s.fps.toFixed(0)}`]);
 
     // 4. Recovery under autopilot.
     await sleep(1500);
@@ -137,6 +150,50 @@ async function main() {
     await shot('06-final.png');
     results.push(['sustained fps', s.fps.toFixed(1)]);
 
+    // 8. Optional close-ups (--closeups): wheel contact + corner racing line.
+    if (closeups) {
+      await auto(false);
+      await sleep(600);
+      // 07: low rear three-quarter, tight on the rear tyres / contact patches.
+      await evaluate(sessionId, `
+        window.__qaCam = { off: { f: -4.4, r: -2.3, u: 1.0 }, look: { f: -0.6, r: 0, u: 0.15 }, fov: 50 };
+        return true;
+      `);
+      await sleep(450);
+      await shot('07-closeup-wheels.png');
+      // 08: front three-quarter at wheel height.
+      await evaluate(sessionId, `
+        window.__qaCam = { off: { f: 4.5, r: 3.0, u: 1.1 }, look: { f: 0, r: 0, u: 0.6 }, fov: 45 };
+        return true;
+      `);
+      await sleep(450);
+      await shot('08-closeup-front.png');
+      // 09: hairpin corner with the racing line in frame.
+      const hp = await evaluate(sessionId,
+        'return window.__track && window.__track.hairpins && window.__track.hairpins.length ? window.__track.hairpins[0].sApex : -1');
+      if (hp > 0) {
+        await evaluate(sessionId, `return window.__qaTeleport(${hp} - 30)`);
+        await sleep(900);
+        await evaluate(sessionId, `
+          const d = window.__drift, h = d.heading;
+          const fx = Math.sin(h), fz = Math.cos(h);
+          const p = d.position;
+          window.__qaCam = {
+            pos: { x: p.x - fx * 14, y: p.y + 9, z: p.z - fz * 14 },
+            target: { x: p.x + fx * 10, y: p.y - 1, z: p.z + fz * 10 },
+            fov: 55,
+          };
+          return true;
+        `);
+        await sleep(450);
+        await shot('09-corner-line.png');
+        results.push(['closeups', 'shots 07-09 saved']);
+      } else {
+        results.push(['closeups', 'no hairpin found']);
+      }
+      await evaluate(sessionId, 'window.__qaCam = null; return true');
+    }
+
     // Error capture from the trap page.
     const errs = await evaluate(sessionId, 'return JSON.stringify(window.__errs || [])');
     const parsed = JSON.parse(errs);
@@ -152,6 +209,15 @@ async function main() {
 
   console.log('\n== QA results ==');
   for (const [k, v] of results) console.log(`  ${k}: ${v}`);
+  // Machine-readable copy for cross-checking between runs.
+  fs.writeFileSync(
+    path.join(outDir, 'report.json'),
+    JSON.stringify(
+      { label, verdict: exitCode === 0 ? 'PASS' : 'FAIL', time: new Date().toISOString(), results },
+      null,
+      2,
+    ),
+  );
   console.log(exitCode === 0 ? '\nQA PASS' : '\nQA FAIL');
   process.exit(exitCode);
 }

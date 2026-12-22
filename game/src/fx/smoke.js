@@ -21,7 +21,7 @@ export class Smoke {
     geo.setAttribute('aSeed', new THREE.BufferAttribute(this.seeds, 1).setUsage(THREE.DynamicDrawUsage));
 
     const mat = new THREE.ShaderMaterial({
-      uniforms: { uLife: { value: 1.4 } },
+      uniforms: { uLife: { value: 0.75 } },
       vertexShader: /* glsl */ `
         attribute float aAge;
         attribute float aSize;
@@ -34,8 +34,9 @@ export class Smoke {
           vSeed = aSeed;
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           // Per-point seed keeps overlapping sprites from chaining into a band.
-          float grow = aSize * (0.7 + 0.6 * aSeed) * (0.6 + vLife * 2.6);
-          gl_PointSize = min(grow * 300.0 / max(1.0, -mv.z), 170.0);
+          // Small, slow growth: puffs stay compact so the car stays readable.
+          float grow = aSize * (0.7 + 0.6 * aSeed) * (0.7 + vLife * 1.1);
+          gl_PointSize = min(grow * 220.0 / max(1.0, -mv.z), 85.0);
           gl_Position = projectionMatrix * mv;
         }
       `,
@@ -45,8 +46,10 @@ export class Smoke {
         void main() {
           vec2 d = gl_PointCoord - 0.5;
           float r = length(d) * 2.0;
-          float a = (1.0 - smoothstep(0.25, 1.0, r)) * (1.0 - vLife) * 0.42 * (0.7 + 0.6 * vSeed);
-          if (a < 0.01) discard;
+          // Soft radial falloff (quadratic): no hard edges, wispy centre.
+          float soft = max(0.0, 1.0 - r * r);
+          float a = soft * soft * pow(1.0 - vLife, 1.6) * 0.16 * (0.7 + 0.6 * vSeed);
+          if (a < 0.008) discard;
           gl_FragColor = vec4(vec3(0.80, 0.78, 0.76), a);
         }
       `,
@@ -76,18 +79,19 @@ export class Smoke {
     this.positions[i * 3] = x + (sd - 0.5) * 1.8;
     this.positions[i * 3 + 1] = y + 0.25 + sd2 * 0.5;
     this.positions[i * 3 + 2] = z + (sd2 - 0.5) * 1.8;
-    this.vels[i * 3] = vx * 0.15 + (Math.random() - 0.5) * 1.4;
-    // Stronger buoyancy so puffs lift off the road surface instead of piling
-    // into a ground-fog band that hides the skid marks underneath.
-    this.vels[i * 3 + 1] = vy * 0.1 + 1.5 + Math.random() * 0.9;
-    this.vels[i * 3 + 2] = vz * 0.15 + (Math.random() - 0.5) * 1.4;
+    this.vels[i * 3] = vx * 0.12 + (Math.random() - 0.5) * 0.9;
+    // Mild buoyancy so puffs drift up and clear the skid marks without
+    // piling into a ground-fog band that hides them.
+    this.vels[i * 3 + 1] = vy * 0.08 + 0.7 + Math.random() * 0.4;
+    this.vels[i * 3 + 2] = vz * 0.12 + (Math.random() - 0.5) * 0.9;
     this.ages[i] = 0;
-    this.sizes[i] = (0.9 + Math.random() * 0.7) * (0.7 + strength * 0.9);
+    this.sizes[i] = (0.55 + Math.random() * 0.35) * (0.7 + strength * 0.5);
   }
 
   update(dt, active, emitPos, emitVel, strength) {
     if (active && emitPos) {
-      this._emitAcc += dt * (26 + strength * 30);
+      // Sparse emission: a few thin puffs, never a wall of smoke over the car.
+      this._emitAcc += dt * (9 + strength * 12);
       // Bursted emission: puffs arrive in clusters separated by gaps so the
       // trail reads as discrete puffs, not a continuous ribbon along the path.
       this._burst += dt;

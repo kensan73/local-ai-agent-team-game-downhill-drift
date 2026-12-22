@@ -6,7 +6,8 @@ import http from 'http';
 import fs from 'fs';
 
 const HOST = '127.0.0.1';
-const PORT = 4444;
+// geckodriver holds ONE session; parallel agents use WD_PORT to get their own.
+const PORT = Number(process.env.WD_PORT || 4444);
 const FIREFOX = '/snap/firefox/8863/usr/lib/firefox/firefox';
 
 function req(path, body, method = 'POST', timeoutMs = 60000) {
